@@ -108,7 +108,12 @@ Each world is handled when it is opened. Creating a world uses the pack's curren
 
 When a later pack version changes which mod supplies a material, its import profile can list the supported earlier versions in `previous_material_profiles`. Each entry specifies the previous `core_version` and the SHA-256 digests of its profile, material mappings and retained data pack in `profile_sha256`, `mapping_sha256` and `retained_sha256`. For a previous version, take `mapping_sha256` from the exact `resourceunified-materials.json` written into a world by that version. JSON field order affects this digest. ReSource uses those fingerprints to recognise a supported upgrade before reading the saved blocks and items. The upgrade keeps the world’s saved data-pack selection and order, including the priority of pack-specific recipe overrides.
 
-The optional `source_identity_mods` list names mods specific to the source pack. Their presence identifies a customised installation even when the save omits its data pack list. This lets ReSource stop before loading an unsupported variant. Conversion itself requires a verified source variant.
+The optional `auto_match_mode` field controls how `auto_on_open` authenticates legacy saves:
+
+- `"strict"` (default): requires an exact match against `source_variants` (`world_mods_sha256`, `world_packs_sha256`, and `world_trees`).
+- `"providers"`: allows automatic in-place conversion for any unmigrated save matching `data_version` whose saved `fml.LoadingModList` contains at least one retired provider from `providers` (and does not contain `resourceunified`), regardless of earlier modpack versions, extra/disabled client mods, grown `Data.DataPacks` history, modified `serverconfig/` files, or additional user datapacks in `saves/<world>/datapacks/`. Vanilla saves, already-migrated saves, and worlds without any listed retired provider remain untouched; incompatible `data_version` saves are rejected; and the full byte-verified backup, transactional rollback, and receipt idempotency guarantees remain active. When `auto_match_mode` is `"providers"`, `source_variants` is optional unless manual folder import is also used.
+
+The optional `source_identity_mods` list names mods specific to the source pack. In `"strict"` mode, their presence identifies a customised installation even when the save omits its data pack list so ReSource can stop before loading an unsupported variant.
 
 ### Manually import a copy from a supported pack version
 

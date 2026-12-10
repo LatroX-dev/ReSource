@@ -24,8 +24,9 @@ import net.minecraft.nbt.StringTag;
 
 /** Local pack-author proof of the specific old instance, world settings, mappings and replacement data. */
 record DirectImportProfile(String id, String hash, int dataVersion, Set<String> providers, String mappingHash,
-                           String retainedHash, List<Variant> variants, boolean automatic, Set<String> sourceIdentityMods,
-                           Map<String, PreviousProfile> previousProfiles) {
+                           String retainedHash, List<Variant> variants, boolean automatic, AutoMatchMode autoMatchMode,
+                           Set<String> sourceIdentityMods, Map<String, PreviousProfile> previousProfiles) {
+    enum AutoMatchMode { STRICT, PROVIDERS }
     record PreviousProfile(String mappingHash, String retainedHash, String coreVersion) {}
     record Variant(Map<String,String> files, Map<String,String> optionalFiles, Map<String,String> trees,
                    Map<String,String> worldTrees, Set<String> requiredPacks, String packsHash, String modsHash, String worldModsHash) {}
@@ -42,26 +43,39 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
                 throw new IOException("Unsupported direct import profile");
             Set<String> providers = strings(json, "providers");
             if (providers.isEmpty() || !RetirementPolicy.SUPPORTED.containsAll(providers)) throw new IOException("Unknown material provider");
-            var variants = new ArrayList<Variant>();
-            for (var entry : json.getAsJsonArray("source_variants")) {
-                var v = entry.getAsJsonObject();
-                var files = table(v, "files", false);
-                var trees = table(v, "trees", true);
-                var worldTrees = table(v, "world_trees", true);
-                var required = strings(v, "required_world_packs");
-                boolean defaultPacks = v.get("world_packs_sha256").getAsString().equals("-");
-                if (files.isEmpty() || trees.isEmpty() || worldTrees.isEmpty() || defaultPacks != required.isEmpty())
-                    throw new IOException("Incomplete instance and world fingerprint");
-                var optional = table(v, "optional_files", false);
-                for (String name : optional.keySet()) {
-                    if (!name.matches("mods/[^/]+\\.jar") || files.containsKey(name))
-                        throw new IOException("Invalid optional provider JAR path " + name);
-                }
-                variants.add(new Variant(files, optional, trees, worldTrees, required,
-                    defaultPacks ? "-" : digest(v.get("world_packs_sha256")), digest(v.get("mods_sha256")),
-                    digest(v.get("world_mods_sha256"))));
+            AutoMatchMode autoMatchMode = AutoMatchMode.STRICT;
+            if (json.has("auto_match_mode")) {
+                var value = json.get("auto_match_mode");
+                if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
+                    throw new IOException("auto_match_mode must be \"strict\" or \"providers\"");
+                autoMatchMode = switch (value.getAsString()) {
+                    case "strict" -> AutoMatchMode.STRICT;
+                    case "providers" -> AutoMatchMode.PROVIDERS;
+                    default -> throw new IOException("Unsupported auto_match_mode: " + value.getAsString());
+                };
             }
-            if (variants.isEmpty()) throw new IOException("No supported source instance");
+            var variants = new ArrayList<Variant>();
+            if (json.has("source_variants") || autoMatchMode == AutoMatchMode.STRICT) {
+                for (var entry : json.getAsJsonArray("source_variants")) {
+                    var v = entry.getAsJsonObject();
+                    var files = table(v, "files", false);
+                    var trees = table(v, "trees", true);
+                    var worldTrees = table(v, "world_trees", true);
+                    var required = strings(v, "required_world_packs");
+                    boolean defaultPacks = v.get("world_packs_sha256").getAsString().equals("-");
+                    if (files.isEmpty() || trees.isEmpty() || worldTrees.isEmpty() || defaultPacks != required.isEmpty())
+                        throw new IOException("Incomplete instance and world fingerprint");
+                    var optional = table(v, "optional_files", false);
+                    for (String name : optional.keySet()) {
+                        if (!name.matches("mods/[^/]+\\.jar") || files.containsKey(name))
+                            throw new IOException("Invalid optional provider JAR path " + name);
+                    }
+                    variants.add(new Variant(files, optional, trees, worldTrees, required,
+                        defaultPacks ? "-" : digest(v.get("world_packs_sha256")), digest(v.get("mods_sha256")),
+                        digest(v.get("world_mods_sha256"))));
+                }
+            }
+            if (variants.isEmpty() && autoMatchMode == AutoMatchMode.STRICT) throw new IOException("No supported source instance");
             boolean automatic = false;
             if (json.has("auto_on_open")) {
                 var value = json.get("auto_on_open");
@@ -87,7 +101,7 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
             }
             return new DirectImportProfile(id, hex(sha().digest(bytes)), version, providers,
                 digest(json.get("mapping_sha256")), digest(json.get("retained_sha256")), List.copyOf(variants), automatic,
-                identity, Map.copyOf(previous));
+                autoMatchMode, identity, Map.copyOf(previous));
         } catch (RuntimeException e) {
             throw new IOException("Invalid direct import profile: " + e.getMessage(), e);
         }
@@ -120,6 +134,7 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
     }
 
     void verify(Path instance, Path world) throws IOException {
+        if (variants.isEmpty()) throw new IOException("Manual direct import requires source_variants in " + id);
         Path level = resolve(world, "level.dat");
         if (!regular(level)) throw new IOException("Select an existing, stopped world");
         var signature = WorldSignature.read(readLevel(level));
@@ -226,6 +241,14 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
                     && previousProfiles.values().stream().anyMatch(p -> p.coreVersion().equals(signature.mods.get("resourceunified"))))
                 return new SourceLevel(name, true);
             return null;
+        }
+        if (autoMatchMode == AutoMatchMode.PROVIDERS) {
+            if (java.util.Collections.disjoint(savedMods, providers)) return null;
+            if (signature.version != dataVersion) {
+                throw new IOException("Unsupported world data version for " + id
+                    + " (expected " + dataVersion + ", found " + signature.version + ")");
+            }
+            return new SourceLevel(name, false);
         }
         String modsHash = signature.modsHash();
         var candidates = variants.stream().filter(v -> modsHash.equals(v.worldModsHash)).toList();

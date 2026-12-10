@@ -1017,7 +1017,10 @@ public final class MaterialNbt {
                     continue;
                 }
                 if (TEXT.contains(field) || field.equals("pipez:gas") || field.equals("pipez:fluid")
-                        || field.equals("mekanism:chemicals") || field.equals("mekanism:fluids")) continue;
+                        || field.equals("mekanism:chemicals") || field.equals("mekanism:fluids")
+                        || (!remove && field.equals("recipeId"))
+                        || field.equals("RecipesUsed") || field.equals("recipes_used")
+                        || field.equals("recipeBook") || field.equals("minecraft:recipes")) continue;
                 if (structural && unresolved(field)) throw bad("unhandled material key " + field + " at " + path);
                 Tag child = compound.get(field);
                 boolean payload = structural || MATERIAL_PAYLOADS.contains(field);

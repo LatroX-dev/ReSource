@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.3
+
+- Added a responsive single-player progress screen (`WorldUpdateProgressScreen`) during automatic in-place world migration (`auto_on_open`) and live progress bars, percentages, stages, and file/region/chunk counters in both automatic and manual world import screens, with a clear notice that one-time migration on large worlds can take several minutes.
+- Added periodic `INFO` migration progress logging across client and dedicated servers (on stage transitions and every 3 seconds) using timeless world-focused status messages without versioned profile suffixes.
+- Massively accelerated large-world migration (17.5× faster on a 38,405-chunk test save: `201.0 s → 11.5 s`, and 356× fewer provenance files: `13,170 → 37` — eliminating the primary Windows NTFS/Defender bottleneck):
+  - Disabled per-chunk synchronous `dsync` flushes on temporary `prepared/` `RegionFile` writes (keeping full verification and atomic installation guarantees).
+  - Bundled chunk provenance ledgers per `.mca` region (`.resourceunified-origins/<region>.nbt`, schema v2) with full backwards-compatible reading and cleanup of legacy per-chunk provenance directories, and batched parent-directory syncs per unique directory.
+  - Parallelized `.mca` region conversion, neighbor relighting, backup/staging copies, manifest hashing, and tree syncs across a bounded worker pool, combined streaming copy+SHA-256 hashing during snapshot/install, cached reusable `MaterialOrigins.CapturePlan`, and added lazy palette pre-scans in `MaterialNbt` and `WorldFiles`.
+- Added optional `"profile_aliases"` in `config/resourceunified/direct-import/profile.json` so modpacks can switch `"profile"` to a timeless identifier while keeping saves previously migrated under versioned profile IDs compatible and upgradable.
+- Consolidated ReSource's upgraded material artwork directly into the mod JAR (emissive glow layers and animations for Uranium, Lumium, Charged Hexsteel, Charged Ender, and Quantum Alloy, plus cohesive material palettes across ores, ingots, blocks, and processing forms), redesigned all 21 raw ore item icons (`aluminum`, `boron`, `chromium`, `cinnabar`, `desh`, `iesnium`, `infinity`, `iridium`, `lead`, `naquadah`, `nickel`, `novite`, `osmium`, `platinum`, `plutonium`, `silicon`, `silver`, `tin`, `titanium`, `uranium`, `zinc`) in ReSource's clean cel-shaded ore-in-rock style, and unified 472 additional item icons — 233 ore-processing forms (`ore_chunk`, `crushed_ore`, `washed_ore`, `concentrate`, `clump`, `processing_clump`, `small_processing_clump`, `arcane_cluster`, `dirty_dust`, `shard`, `crystal`, `processing_gem` + synced emissive glow layers), 113 dusts (`dust`, `small_dust`, `tiny_dust`), 59 single faceted nuggets, 22 seamless 3D coiled wires, 15 gem cut variants (emerald step-cut & hex crystal-cut), 11 enriched infusion wafers, 6 machined external-hex screws, 6 nuclear/energy/small pellets, 4 fragments, glossy black `silicon` orb, `bio_fuel`, and `rubber` — with strict binary alpha (`0`/`255`) across all 702 item textures.
+
+## 0.9.2
+
+- Added opt-in `"auto_match_mode": "providers"` in `config/resourceunified/direct-import/profile.json` so modpacks can automatically migrate existing worlds from any earlier pack version carrying the retiring provider mods (even with grown `DataPacks`, customized `serverconfig/`, or extra player mods) while keeping byte-verified backups, rollback safety, and idempotency.
+- Fixed `MaterialNbt` so non-item recipe references (`recipeId` and `RecipesUsed`) referencing retired providers do not block world migration.
+
+## 0.9.1
+
+- Added native `ReMatter` machine recipe compatibility and refined standalone pack integration behavior.
+
 ## 0.9.0
 
 - Added optional centralized ore & worldgen management (`config/resourceunified/worldgen.json`, schema v1) supporting material (`"tin"`), exact block, tag (`"#c:ores/uranium"`), mod (`"@mekanism"`) and wildcard (`"*"`) rules with `enabled`, `count_multiplier`, `min_y`/`max_y`, `dimensions` and `exclude_dimensions`, plus opt-in `"unify_single_provider_ores"` in `pack.json` (still respecting `protected_mods`, vanilla and `#resourceunified:preserve_native_ores`).

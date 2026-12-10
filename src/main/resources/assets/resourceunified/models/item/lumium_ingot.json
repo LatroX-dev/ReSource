@@ -1,1 +1,13 @@
-{"parent":"minecraft:item/generated","textures":{"layer0":"resourceunified:item/lumium_ingot"}}
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "resourceunified:item/lumium_ingot",
+    "layer1": {
+      "sprite": "resourceunified:item/lumium_ingot_glow",
+      "neoforge_data": {
+        "light_emission": 15,
+        "ambient_occlusion": false
+      }
+    }
+  }
+}

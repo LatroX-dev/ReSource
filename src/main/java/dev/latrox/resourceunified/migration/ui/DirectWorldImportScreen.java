@@ -1,5 +1,6 @@
 package dev.latrox.resourceunified.migration.ui;
 
+import dev.latrox.resourceunified.migration.MigrationProgress;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractScrollArea;
@@ -21,10 +22,13 @@ public final class DirectWorldImportScreen extends Screen {
     private Phase phase;
     private String worldName;
     private String errorMessage;
+    private volatile MigrationProgress.Snapshot progress =
+        MigrationProgress.Snapshot.of(MigrationProgress.Stage.PREPARING);
     private int left;
     private int top;
     private int cardWidth;
     private int cardHeight;
+    private int progressTop;
     private Button dismiss;
 
     DirectWorldImportScreen(Runnable returnToWorldList) {
@@ -51,8 +55,15 @@ public final class DirectWorldImportScreen extends Screen {
         this.phase = Phase.IMPORTING;
         this.worldName = selectedWorldName == null ? "" : selectedWorldName;
         this.errorMessage = "";
+        this.progress = MigrationProgress.Snapshot.of(MigrationProgress.Stage.PREPARING);
         if (minecraft != null && width > 0 && height > 0) {
             rebuildWidgets();
+        }
+    }
+
+    void updateProgress(MigrationProgress.Snapshot snapshot) {
+        if (snapshot != null) {
+            this.progress = snapshot;
         }
     }
 
@@ -87,14 +98,15 @@ public final class DirectWorldImportScreen extends Screen {
 
     @Override
     protected void init() {
-        cardWidth = Math.max(160, Math.min(344, width - 16));
+        cardWidth = Math.max(160, Math.min(380, width - 16));
         int padding = 14;
         int innerWidth = cardWidth - 2 * padding;
         int headerHeight = worldName.isEmpty() ? 30 : 44;
+        int progressExtra = phase == Phase.IMPORTING ? 56 : 0;
         Component content = body();
         var text = new MultiLineTextWidget(content, font).setMaxWidth(innerWidth);
-        int bodyHeight = Math.min(text.getHeight(), Math.max(27, height - (headerHeight + 64)));
-        cardHeight = bodyHeight + headerHeight + 48;
+        int bodyHeight = Math.min(text.getHeight(), Math.max(27, height - (headerHeight + 64 + progressExtra)));
+        cardHeight = bodyHeight + headerHeight + progressExtra + 48;
         left = (width - cardWidth) / 2;
         top = (height - cardHeight) / 2;
         int x = left + padding;
@@ -106,6 +118,7 @@ public final class DirectWorldImportScreen extends Screen {
             text.setPosition(x, y);
             addRenderableWidget(text);
         }
+        progressTop = y + bodyHeight + 12;
 
         int buttonY = top + cardHeight - padding - 20;
         dismiss = Button.builder(MigrationUiText.CLOSE.text(), b -> onClose())
@@ -161,6 +174,9 @@ public final class DirectWorldImportScreen extends Screen {
                 world = font.plainSubstrByWidth(world, Math.max(0, max - font.width("…"))) + "…";
             }
             graphics.text(font, world, x, top + 26, 0xFFBCC7CE);
+        }
+        if (phase == Phase.IMPORTING) {
+            WorldUpdateProgressScreen.drawProgressBlock(graphics, font, x, progressTop, max, progress);
         }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }

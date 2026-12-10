@@ -1,1 +1,13 @@
-{"parent":"minecraft:item/generated","textures":{"layer0":"resourceunified:item/lumium_gear"}}
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "resourceunified:item/lumium_gear",
+    "layer1": {
+      "sprite": "resourceunified:item/lumium_gear_glow",
+      "neoforge_data": {
+        "light_emission": 15,
+        "ambient_occlusion": false
+      }
+    }
+  }
+}

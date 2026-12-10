@@ -1,1 +1,6 @@
-{"parent":"minecraft:item/generated","textures":{"layer0":"resourceunified:item/quantum_alloy_alloy"}}
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "resourceunified:item/quantum_alloy_alloy"
+  }
+}

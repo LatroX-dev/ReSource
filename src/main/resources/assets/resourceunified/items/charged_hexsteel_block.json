@@ -1,1 +1,6 @@
-{"model":{"type":"minecraft:model","model":"resourceunified:block/charged_hexsteel_block"}}
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "resourceunified:block/charged_hexsteel_block"
+  }
+}

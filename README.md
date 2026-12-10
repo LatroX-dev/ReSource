@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/License-LGPL--3.0-475569?style=flat-square" alt="LGPL-3.0-only">
 </p>
 
-**ReSource is an ore, material &amp; worldgen unification mod for Minecraft, developed for [LatroX's Xtreme – Tech ReForging](https://www.curseforge.com/minecraft/modpacks/latroxs-xtreme-tech-reforging)** alongside its sister mod **[ReMatter](https://www.curseforge.com/minecraft/mc-mods/rematter)**. It also runs completely standalone in any modpack—drop it into `mods/` and it works out of the box out of the box, with optional full pack configuration.
+**ReSource is an ore, material &amp; worldgen unification mod for Minecraft, developed for [LatroX's Xtreme – Tech ReForging](https://www.curseforge.com/minecraft/modpacks/latroxs-xtreme-tech-reforging)** alongside its sister mod **[ReMatter](https://www.curseforge.com/minecraft/mc-mods/rematter)**. It also runs completely standalone in any modpack—drop it into `mods/` and it works right out of the box, with optional full pack configuration.
 
 ![ReSource unified material catalog across metals, alloys, and minerals](artwork/listing/screenshots/material-showcase.jpg)
 
@@ -25,7 +25,7 @@
 - **Centralized ore &amp; worldgen management.** Control ore spawn rates (`count_multiplier`), Y-ranges (`min_y` / `max_y`), and allowed/excluded dimensions across *all* installed mods from one optional, live-reloadable `config/resourceunified/worldgen.json`—and measure real chunks with `/resourceunified scan-ores`.
 - **Smart recipe unification &amp; deduplication.** Normalizes crafting, smelting, villager trades, anvil repairs, and outputs across 17 built-in machine mod families (plus custom JSON/datapack adapters), automatically collapsing identical duplicate recipes while protecting questbooks and guidebooks.
 - **Standalone EMI &amp; JEI integration.** Hides unused ReSource items and replaced duplicate supplier items, preserves `@mod` / `@/regex/` provider attribution and localized search aliases, deduplicates EMI tag pages, projects recipe slots and BoM trees, and generates live **Ore Generation** pages from active server placements.
-- **Safe, reversible world migration &amp; storage protection.** Keeps saved ores, chests, barrels, backpacks, drawers, machines, offline player inventories, and digital storage intact across supplier changes—with verified backups and a reversible removal path (`/resourceunified migrate remove`).
+- **Safe, reversible world migration &amp; storage protection.** Keeps saved ores, chests, barrels, backpacks, drawers, machines, offline player inventories, and digital storage intact across supplier changes—with verified backups, live progress reporting, and a reversible removal path (`/resourceunified migrate remove`). *Note: the one-time world migration automatically creates a full verified backup and displays live progress; on large or older worlds this step can take several minutes—do not close the game while it runs.*
 - **In-game Config GUI &amp; public Java API.** Edit core toggles directly from NeoForge's **Mods → ReSource → Config** screen without overwriting custom pack files, or integrate from mods and [KubeJS](https://www.curseforge.com/minecraft/mc-mods/kubejs) via `dev.latrox.resourceunified.api.ReSourceApi`.
 
 ![ReSource in-game ores across Stone, Deepslate, Nether, and End with Jade harvest tier info](artwork/listing/screenshots/ores-showcase-ingame.jpg)
@@ -59,7 +59,7 @@
 
 ## Build from source
 
-Requires **JDK 25** and the included Gradle wrapper (`./gradlew build` runs the 95-test JUnit 5 suite and builds a reproducible JAR in `build/libs/`):
+Requires **JDK 25** and the included Gradle wrapper (`./gradlew build` runs the JUnit 5 test suite and builds a reproducible JAR in `build/libs/`):
 
 ```sh
 ./gradlew build

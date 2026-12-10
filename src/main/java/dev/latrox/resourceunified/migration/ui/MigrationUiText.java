@@ -1,5 +1,6 @@
 package dev.latrox.resourceunified.migration.ui;
 
+import dev.latrox.resourceunified.migration.MigrationProgress;
 import java.util.function.BiConsumer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -44,10 +45,20 @@ public enum MigrationUiText {
     DIRECT_IMPORT_BUTTON("gui.resourceunified.direct_import.button", "Import world"),
     DIRECT_IMPORT_TOOLTIP("gui.resourceunified.direct_import.tooltip", "Copy a stopped world from another instance and open it here."),
     DIRECT_IMPORT_PICKER_TITLE("gui.resourceunified.direct_import.picker_title", "Select world folder to import"),
+    AUTO_UPDATE_TITLE("gui.resourceunified.auto_update.title", "Updating world"),
+    AUTO_UPDATE_BODY("gui.resourceunified.auto_update.body", "ReSource is backing up your world and updating stored materials. On large worlds this one-time migration can take several minutes \u2014 please do not close the game."),
     AUTO_UPDATE_FAILED_TITLE("gui.resourceunified.auto_update.failed.title", "Could not update this world"),
+    PROGRESS_STAGE_PREPARING("gui.resourceunified.progress.preparing", "Checking world data\u2026"),
+    PROGRESS_STAGE_BACKING_UP("gui.resourceunified.progress.backing_up", "Creating verified backup\u2026"),
+    PROGRESS_STAGE_VERIFYING_BACKUP("gui.resourceunified.progress.verifying_backup", "Verifying backup\u2026"),
+    PROGRESS_STAGE_STAGING("gui.resourceunified.progress.staging", "Preparing working copy\u2026"),
+    PROGRESS_STAGE_CONVERTING("gui.resourceunified.progress.converting", "Updating regions and saved data\u2026"),
+    PROGRESS_STAGE_RELIGHTING("gui.resourceunified.progress.relighting", "Updating neighbor lighting\u2026"),
+    PROGRESS_STAGE_FINALIZING("gui.resourceunified.progress.finalizing", "Verifying updated world\u2026"),
+    PROGRESS_STAGE_INSTALLING("gui.resourceunified.progress.installing", "Applying changes\u2026"),
     DIRECT_IMPORT_TITLE("gui.resourceunified.direct_import.title", "Import world"),
     DIRECT_IMPORT_PICKING("gui.resourceunified.direct_import.picking", "Choose a stopped world folder from another instance in the system dialog."),
-    DIRECT_IMPORT_IMPORTING("gui.resourceunified.direct_import.importing", "Copying and preparing the selected world in this instance…"),
+    DIRECT_IMPORT_IMPORTING("gui.resourceunified.direct_import.importing", "Copying and updating the selected world in this instance. On large worlds this one-time migration can take several minutes \u2014 please do not close the game."),
     DIRECT_IMPORT_FAILED_TITLE("gui.resourceunified.direct_import.failed.title", "World import failed"),
     DIRECT_IMPORT_FAILED_BODY("gui.resourceunified.direct_import.failed.body", "ReSource could not import the selected world. The original world was left unchanged."),
     DIRECT_IMPORT_ERROR_NOT_FOLDER("gui.resourceunified.direct_import.error.not_folder", "The selected path is not a readable world folder."),
@@ -64,6 +75,19 @@ public enum MigrationUiText {
 
     public MutableComponent text(Object... args) {
         return Component.translatableWithFallback(key, english, args);
+    }
+
+    public static MutableComponent stageLabel(MigrationProgress.Stage stage) {
+        return switch (stage) {
+            case PREPARING -> PROGRESS_STAGE_PREPARING.text();
+            case BACKING_UP -> PROGRESS_STAGE_BACKING_UP.text();
+            case VERIFYING_BACKUP -> PROGRESS_STAGE_VERIFYING_BACKUP.text();
+            case STAGING -> PROGRESS_STAGE_STAGING.text();
+            case CONVERTING -> PROGRESS_STAGE_CONVERTING.text();
+            case RELIGHTING -> PROGRESS_STAGE_RELIGHTING.text();
+            case FINALIZING -> PROGRESS_STAGE_FINALIZING.text();
+            case INSTALLING -> PROGRESS_STAGE_INSTALLING.text();
+        };
     }
 
     public static void addEnglish(BiConsumer<String, String> add) {

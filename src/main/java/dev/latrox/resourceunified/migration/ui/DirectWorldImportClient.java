@@ -234,7 +234,8 @@ public final class DirectWorldImportClient {
             Files.createDirectories(savesDir);
 
             Path destinationWorld = chooseDestination(savesDir, selectedWorld);
-            Path importedWorld = DirectWorldImport.importWorld(sourceInstance, selectedWorld, destinationWorld);
+            Path importedWorld = DirectWorldImport.importWorld(sourceInstance, selectedWorld, destinationWorld,
+                statusScreen::updateProgress);
             if (importedWorld == null) {
                 throw new IOException(MigrationUiText.DIRECT_IMPORT_ERROR_DESTINATION.text().getString());
             }

@@ -1,1 +1,7 @@
-{"variants":{"":{"model":"resourceunified:block/charged_hexsteel_block"}}}
+{
+  "variants": {
+    "": {
+      "model": "resourceunified:block/charged_hexsteel_block"
+    }
+  }
+}

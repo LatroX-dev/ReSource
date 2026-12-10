@@ -1,1 +1,12 @@
-{"parent":"minecraft:item/generated","textures":{"layer0":"resourceunified:item/charged_hexsteel_ingot"}}
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "resourceunified:item/charged_hexsteel_ingot",
+    "layer1": {
+      "sprite": "resourceunified:item/charged_hexsteel_ingot_glow",
+      "neoforge_data": {
+        "light_emission": 15
+      }
+    }
+  }
+}

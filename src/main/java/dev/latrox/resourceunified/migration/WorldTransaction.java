@@ -3,6 +3,8 @@ package dev.latrox.resourceunified.migration;
 import com.google.gson.Gson;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -15,11 +17,18 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Converts a verified snapshot and installs only files whose bytes actually changed. */
 final class WorldTransaction {
@@ -27,8 +36,10 @@ final class WorldTransaction {
     private static final String PENDING = "pending.json";
     private static final String COMMITTED = "committed.json";
     private static final boolean WINDOWS = java.io.File.separatorChar == '\\';
+    private static final int IO_BUFFER_BYTES = 256 * 1024;
     private record Entry(String path, String before, String after) {}
     private record Plan(String run, List<Entry> files, String receipt) {}
+    private record FileItem(Path path, Path rel, String relStr, long size) {}
 
     static Path history(Path world) throws IOException {
         var path = world.getParent().resolve(".resourceunified-migrations").resolve(world.getFileName());
@@ -42,11 +53,13 @@ final class WorldTransaction {
     }
 
     static String execute(Path world, WorldMappings mapping, boolean remove, ProviderRetirement retirement) throws IOException {
-        return execute(world, mapping, remove, 0, staged -> {
+        var progress = MigrationProgress.logging(world.getFileName().toString(), null);
+        return execute(world, mapping, remove, 0, progress, staged -> {
             Path importReceipt = staged.resolve(DirectWorldImport.MARKER);
             boolean imported = Files.exists(importReceipt, LinkOption.NOFOLLOW_LINKS);
             if (imported) DirectWorldImport.verifyWorldReceipt(staged, importReceipt);
-            String summary = new WorldFiles(staged, mapping, remove, retirement.providers()).convert() + retirement.apply(staged, remove);
+            String summary = new WorldFiles(staged, mapping, remove, retirement.providers(), progress).convert()
+                + retirement.apply(staged, remove);
             if (imported && !remove) DirectWorldImport.updateWorldReceipt(staged);
             return summary;
         });
@@ -55,8 +68,14 @@ final class WorldTransaction {
     @FunctionalInterface
     interface Prepare { String convert(Path staged) throws IOException; }
 
-    /** All writes by the converter are restricted to the verified temporary copy. */
     static String execute(Path world, WorldMappings mapping, boolean remove, long additionalBytes, Prepare converter) throws IOException {
+        return execute(world, mapping, remove, additionalBytes, MigrationProgress.NOOP, converter);
+    }
+
+    /** All writes by the converter are restricted to the verified temporary copy. */
+    static String execute(Path world, WorldMappings mapping, boolean remove, long additionalBytes,
+                          MigrationProgress progressListener, Prepare converter) throws IOException {
+        var progress = MigrationProgress.safe(progressListener);
         if (Files.isSymbolicLink(world)) {
             throw new IOException("World directory is a symbolic link: " + world);
         }
@@ -65,6 +84,7 @@ final class WorldTransaction {
         if (recoverCommitted(world) || recover(world)) {
             throw new IOException("Recovered an earlier transaction. Review last-result.txt before trying again.");
         }
+        progress.update(MigrationProgress.Snapshot.of(MigrationProgress.Stage.PREPARING));
         long bytes = sizeOf(world);
         long headroom = Math.max(bytes / 10L, 16L * 1024L * 1024L);
         long required = Math.addExact(Math.addExact(Math.multiplyExact(2L, bytes), additionalBytes), headroom);
@@ -83,14 +103,15 @@ final class WorldTransaction {
         try {
             Files.createDirectory(work);
             writeText(base.resolve("last-result.txt"), "WORKING " + run + "\n");
-            var original = snapshot(world, backup);
-            if (!original.equals(manifest(backup))) throw new IOException("Backup verification failed");
+            var original = snapshot(world, backup, progress, MigrationProgress.Stage.BACKING_UP);
+            if (!original.equals(manifest(backup, progress, MigrationProgress.Stage.VERIFYING_BACKUP)))
+                throw new IOException("Backup verification failed");
             keepBackup = true;
             mapping.write(work);
-            snapshot(backup, staged);
-            if (!original.equals(manifest(staged))) throw new IOException("Prepared world verification failed");
+            var stagedFromBackup = snapshot(backup, staged, progress, MigrationProgress.Stage.STAGING);
+            if (!original.equals(stagedFromBackup)) throw new IOException("Prepared world verification failed");
             String summary = converter.convert(staged);
-            var converted = manifest(staged);
+            var converted = manifest(staged, progress, MigrationProgress.Stage.FINALIZING);
             var changes = new ArrayList<Entry>();
             var paths = new TreeSet<>(original.keySet());
             paths.addAll(converted.keySet());
@@ -109,7 +130,23 @@ final class WorldTransaction {
             syncDirectory(base.getParent());
             syncDirectory(world.getParent());
             writeText(base.resolve(PENDING), JSON.toJson(plan));
-            for (var entry : changes) install(staged, world, entry.path(), entry.after());
+
+            long totalChanges = changes.size();
+            progress.update(new MigrationProgress.Snapshot(
+                MigrationProgress.Stage.INSTALLING, 0L, totalChanges, 0L, 0L, 0L, 0L));
+            Set<Path> dirsToSync = new LinkedHashSet<>();
+            long installedCount = 0L;
+            for (var entry : changes) {
+                install(staged, world, entry.path(), entry.after(), dirsToSync);
+                installedCount++;
+                progress.update(new MigrationProgress.Snapshot(
+                    MigrationProgress.Stage.INSTALLING, installedCount, totalChanges, 0L, 0L, 0L, 0L));
+            }
+            for (Path dir : dirsToSync) {
+                if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                    syncDirectory(dir);
+                }
+            }
             if (!converted.equals(manifest(world))) throw new IOException("Final world verification failed");
 
             // One same-directory rename is the decision point. Recovery on either side has a single outcome.
@@ -247,7 +284,13 @@ final class WorldTransaction {
                 throw new IOException("World changed since interrupted migration: " + e.path());
             restore.add(e);
         }
-        for (var e : restore) install(backup, world, e.path(), e.before());
+        Set<Path> dirsToSync = new LinkedHashSet<>();
+        for (var e : restore) install(backup, world, e.path(), e.before(), dirsToSync);
+        for (Path dir : dirsToSync) {
+            if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                syncDirectory(dir);
+            }
+        }
         writeText(base.resolve("last-result.txt"), "RESTORED interrupted migration\nBackup: " + backup + "\n");
         deleteDurably(marker);
         return true;
@@ -280,12 +323,22 @@ final class WorldTransaction {
     }
 
     static Map<String,String> snapshot(Path source, Path target) throws IOException {
+        return snapshot(source, target, MigrationProgress.NOOP, null);
+    }
+
+    static Map<String,String> snapshot(Path source, Path target, MigrationProgress progress,
+                                       MigrationProgress.Stage stage) throws IOException {
         Files.createDirectory(target);
-        return walk(source, target);
+        return walk(source, target, progress, stage);
     }
 
     static Map<String,String> manifest(Path dir) throws IOException {
-        return walk(dir, null);
+        return manifest(dir, MigrationProgress.NOOP, null);
+    }
+
+    static Map<String,String> manifest(Path dir, MigrationProgress progress,
+                                       MigrationProgress.Stage stage) throws IOException {
+        return walk(dir, null, progress, stage);
     }
 
     static long sizeOf(Path world) throws IOException {
@@ -297,8 +350,11 @@ final class WorldTransaction {
         return bytes;
     }
 
-    private static Map<String,String> walk(Path root, Path copy) throws IOException {
-        var result = new TreeMap<String,String>();
+    private static Map<String,String> walk(Path root, Path copy, MigrationProgress progressListener,
+                                           MigrationProgress.Stage stage) throws IOException {
+        var progress = MigrationProgress.safe(progressListener);
+        var files = new ArrayList<FileItem>();
+        long totalBytes = 0L;
         try (var tree = Files.walk(root)) {
             for (Path path : (Iterable<Path>)tree::iterator) {
                 if (path.equals(root)) continue;
@@ -312,22 +368,118 @@ final class WorldTransaction {
                 if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
                     if (copy != null) Files.createDirectory(copy.resolve(rel));
                 } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    if (copy != null) Files.copy(path, copy.resolve(rel), StandardCopyOption.COPY_ATTRIBUTES);
-                    result.put(relStr, hash(path));
+                    long size = Files.size(path);
+                    files.add(new FileItem(path, rel, relStr, size));
+                    totalBytes = Math.addExact(totalBytes, size);
                 } else throw new IOException("Unsupported world file " + rel);
             }
         }
-        return result;
+        if (files.isEmpty()) return new TreeMap<>();
+
+        long totalFiles = files.size();
+        long finalTotalBytes = totalBytes;
+        AtomicLong filesDone = new AtomicLong();
+        AtomicLong bytesDone = new AtomicLong();
+        if (stage != null) {
+            progress.update(new MigrationProgress.Snapshot(stage, 0L, totalFiles, 0L, finalTotalBytes, 0L, 0L));
+        }
+
+        // Largest-first scheduling keeps all workers evenly loaded on big region files.
+        files.sort(Comparator.comparingLong(FileItem::size).reversed().thenComparing(FileItem::relStr));
+        int threads = Math.min(WorldFiles.workerCount(), files.size());
+        if (threads <= 1) {
+            var result = new TreeMap<String, String>();
+            byte[] buffer = new byte[IO_BUFFER_BYTES];
+            for (FileItem item : files) {
+                String digest = copy != null
+                    ? copyAndHash(item.path(), copy.resolve(item.rel()), buffer)
+                    : hash(item.path(), buffer);
+                result.put(item.relStr(), digest);
+                long done = filesDone.incrementAndGet();
+                long bDone = bytesDone.addAndGet(item.size());
+                if (stage != null) {
+                    progress.update(new MigrationProgress.Snapshot(stage, done, totalFiles, bDone, finalTotalBytes, 0L, 0L));
+                }
+            }
+            return result;
+        }
+
+        var hashes = new ConcurrentHashMap<String, String>(files.size());
+        ExecutorService pool = WorldFiles.newWorkerPool("ReSource-IO-Worker", threads);
+        try {
+            var futures = new ArrayList<Future<Void>>(files.size());
+            for (FileItem item : files) {
+                futures.add(pool.submit(() -> {
+                    byte[] buffer = new byte[IO_BUFFER_BYTES];
+                    String digest = copy != null
+                        ? copyAndHash(item.path(), copy.resolve(item.rel()), buffer)
+                        : hash(item.path(), buffer);
+                    hashes.put(item.relStr(), digest);
+                    long done = filesDone.incrementAndGet();
+                    long bDone = bytesDone.addAndGet(item.size());
+                    if (stage != null) {
+                        progress.update(new MigrationProgress.Snapshot(stage, done, totalFiles, bDone, finalTotalBytes, 0L, 0L));
+                    }
+                    return null;
+                }));
+            }
+            IOException firstError = null;
+            for (var future : futures) {
+                try {
+                    future.get();
+                } catch (ExecutionException ex) {
+                    if (firstError == null) {
+                        Throwable cause = ex.getCause();
+                        firstError = cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
+                    }
+                    futures.forEach(f -> f.cancel(true));
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    futures.forEach(f -> f.cancel(true));
+                    throw new IOException("World snapshot interrupted", ex);
+                }
+            }
+            if (firstError != null) throw firstError;
+        } finally {
+            pool.shutdownNow();
+        }
+        return new TreeMap<>(hashes);
+    }
+
+    /** Copies source to target in a single streaming read while computing SHA-256 of the copied bytes. */
+    private static String copyAndHash(Path source, Path target, byte[] buffer) throws IOException {
+        MessageDigest sha = newSha256();
+        try (InputStream in = Files.newInputStream(source);
+             OutputStream out = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                sha.update(buffer, 0, read);
+                out.write(buffer, 0, read);
+            }
+        }
+        try {
+            Files.setLastModifiedTime(target, Files.getLastModifiedTime(source, LinkOption.NOFOLLOW_LINKS));
+        } catch (IOException ignored) {
+            // Preserving mtime is best-effort and not required for integrity.
+        }
+        return HexFormat.of().formatHex(sha.digest());
     }
 
     static String hash(Path path) throws IOException {
-        MessageDigest sha;
-        try { sha = MessageDigest.getInstance("SHA-256"); }
-        catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
+        return hash(path, new byte[IO_BUFFER_BYTES]);
+    }
+
+    private static String hash(Path path, byte[] buffer) throws IOException {
+        MessageDigest sha = newSha256();
         try (var in = new DigestInputStream(Files.newInputStream(path), sha)) {
-            in.transferTo(java.io.OutputStream.nullOutputStream());
+            while (in.read(buffer) != -1) { /* digest updated in streaming chunks */ }
         }
         return HexFormat.of().formatHex(sha.digest());
+    }
+
+    private static MessageDigest newSha256() {
+        try { return MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
     }
 
     private static Path safe(Path root, String rel) throws IOException {
@@ -354,7 +506,7 @@ final class WorldTransaction {
         return full;
     }
 
-    private static void pruneEmptyParents(Path dir, Path stopRoot) {
+    private static void pruneEmptyParents(Path dir, Path stopRoot, Set<Path> dirsToSync) {
         Path cur = dir;
         while (cur != null && !cur.equals(stopRoot) && cur.startsWith(stopRoot)) {
             try {
@@ -362,22 +514,24 @@ final class WorldTransaction {
                 try (var stream = Files.list(cur)) {
                     if (stream.findAny().isPresent()) break;
                 }
+                Path parent = cur.getParent();
                 Files.deleteIfExists(cur);
-                cur = cur.getParent();
+                if (parent != null) dirsToSync.add(parent);
+                cur = parent;
             } catch (IOException ignored) {
                 break;
             }
         }
     }
 
-    private static void install(Path from, Path into, String rel, String digest) throws IOException {
+    private static void install(Path from, Path into, String rel, String digest, Set<Path> dirsToSync) throws IOException {
         Path dest = safe(into, rel);
         if (digest == null) {
             if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
                 Path scratch = sameFileStore(from.getParent(), dest.getParent()) ? from.getParent() : dest.getParent();
-                deleteDurably(dest, scratch);
+                deleteDurablyDeferredDirSync(dest, scratch, dirsToSync);
             }
-            pruneEmptyParents(dest.getParent(), into.toAbsolutePath().normalize());
+            pruneEmptyParents(dest.getParent(), into.toAbsolutePath().normalize(), dirsToSync);
             return;
         }
         createDirectories(dest.getParent());
@@ -386,13 +540,35 @@ final class WorldTransaction {
         Path scratchDir = sameFileStore(from.getParent(), dest.getParent()) ? from.getParent() : dest.getParent();
         Path tmp = Files.createTempFile(scratchDir, ".resourceunified-", ".tmp");
         try {
-            Files.copy(safe(from, rel), tmp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-            if (!digest.equals(hash(tmp))) throw new IOException("Changed migration input " + rel);
-            commit(tmp, dest);
+            String copiedDigest = copyAndHashOverwrite(safe(from, rel), tmp);
+            if (!digest.equals(copiedDigest)) throw new IOException("Changed migration input " + rel);
+            forceBackupFile(tmp);
+            clearWindowsReadOnly(dest);
+            moveAtomic(tmp, dest);
+            dirsToSync.add(dest.getParent());
         } finally {
             clearWindowsReadOnly(tmp);
             Files.deleteIfExists(tmp);
         }
+    }
+
+    private static String copyAndHashOverwrite(Path source, Path target) throws IOException {
+        MessageDigest sha = newSha256();
+        byte[] buffer = new byte[IO_BUFFER_BYTES];
+        try (InputStream in = Files.newInputStream(source);
+             OutputStream out = Files.newOutputStream(target, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                sha.update(buffer, 0, read);
+                out.write(buffer, 0, read);
+            }
+        }
+        try {
+            Files.setLastModifiedTime(target, Files.getLastModifiedTime(source, LinkOption.NOFOLLOW_LINKS));
+        } catch (IOException ignored) {
+            // Best-effort mtime preservation.
+        }
+        return HexFormat.of().formatHex(sha.digest());
     }
 
     private static boolean sameFileStore(Path a, Path b) throws IOException {
@@ -462,12 +638,49 @@ final class WorldTransaction {
     }
 
     static void syncTree(Path tree) throws IOException {
+        var files = new ArrayList<Path>();
+        var dirs = new ArrayList<Path>();
         try (var paths = Files.walk(tree)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) syncDirectory(path);
-                else forceBackupFile(path);
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) dirs.add(path);
+                else files.add(path);
             }
         }
+        int threads = Math.min(WorldFiles.workerCount(), files.size());
+        if (threads <= 1) {
+            for (Path file : files) forceBackupFile(file);
+        } else {
+            ExecutorService pool = WorldFiles.newWorkerPool("ReSource-Sync-Worker", threads);
+            try {
+                var futures = new ArrayList<Future<Void>>(files.size());
+                for (Path file : files) {
+                    futures.add(pool.submit(() -> {
+                        forceBackupFile(file);
+                        return null;
+                    }));
+                }
+                IOException firstError = null;
+                for (var future : futures) {
+                    try {
+                        future.get();
+                    } catch (ExecutionException ex) {
+                        if (firstError == null) {
+                            Throwable cause = ex.getCause();
+                            firstError = cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
+                        }
+                        futures.forEach(f -> f.cancel(true));
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        futures.forEach(f -> f.cancel(true));
+                        throw new IOException("Backup sync interrupted", ex);
+                    }
+                }
+                if (firstError != null) throw firstError;
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+        for (Path dir : dirs) syncDirectory(dir);
     }
 
     private static void forceBackupFile(Path path) throws IOException {
@@ -489,10 +702,12 @@ final class WorldTransaction {
     }
 
     private static void deleteDurably(Path file) throws IOException {
-        deleteDurably(file, file.getParent());
+        Set<Path> dirs = new LinkedHashSet<>();
+        deleteDurablyDeferredDirSync(file, file.getParent(), dirs);
+        for (Path dir : dirs) syncDirectory(dir);
     }
 
-    private static void deleteDurably(Path file, Path scratchDirectory) throws IOException {
+    private static void deleteDurablyDeferredDirSync(Path file, Path scratchDirectory, Set<Path> dirsToSync) throws IOException {
         if (WINDOWS) {
             // Flush the removal of its live name before deleting the now-unreferenced file.
             clearWindowsReadOnly(file);
@@ -502,7 +717,7 @@ final class WorldTransaction {
             Files.delete(discarded);
         } else {
             Files.delete(file);
-            syncDirectory(file.getParent());
+            dirsToSync.add(file.getParent());
         }
     }
 

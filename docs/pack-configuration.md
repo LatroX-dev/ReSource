@@ -113,6 +113,8 @@ The optional `auto_match_mode` field controls how `auto_on_open` authenticates l
 - `"strict"` (default): requires an exact match against `source_variants` (`world_mods_sha256`, `world_packs_sha256`, and `world_trees`).
 - `"providers"`: allows automatic in-place conversion for any unmigrated save matching `data_version` whose saved `fml.LoadingModList` contains at least one retired provider from `providers` (and does not contain `resourceunified`), regardless of earlier modpack versions, extra/disabled client mods, grown `Data.DataPacks` history, modified `serverconfig/` files, or additional user datapacks in `saves/<world>/datapacks/`. Vanilla saves, already-migrated saves, and worlds without any listed retired provider remain untouched; incompatible `data_version` saves are rejected; and the full byte-verified backup, transactional rollback, and receipt idempotency guarantees remain active. When `auto_match_mode` is `"providers"`, `source_variants` is optional unless manual folder import is also used.
 
+The optional `profile_aliases` list declares earlier `profile` IDs accepted alongside the current `profile` when reading existing migration receipts (for example, when renaming a versioned profile ID to a timeless pack ID while keeping existing migrated worlds eligible for future `previous_material_profiles` upgrades).
+
 The optional `source_identity_mods` list names mods specific to the source pack. In `"strict"` mode, their presence identifies a customised installation even when the save omits its data pack list so ReSource can stop before loading an unsupported variant.
 
 ### Manually import a copy from a supported pack version

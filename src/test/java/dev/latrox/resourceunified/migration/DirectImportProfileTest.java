@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -166,7 +167,7 @@ class DirectImportProfileTest {
         writeProfile(profileDir, "providers", true, false, List.of());
 
         Path saves = tempDir.resolve("saves");
-        Path world = saves.resolve("FunWorld");
+        Path world = saves.resolve("SurvivalWorld");
         Files.createDirectories(world.resolve("serverconfig"));
         Files.createDirectories(world.resolve("datapacks"));
         Files.writeString(world.resolve("serverconfig/my-server.toml"), "maxChunkLoad = 42\n");
@@ -178,7 +179,7 @@ class DirectImportProfileTest {
         // - a Silk-Touched/Cardboard-Boxed furnace with RecipesUsed referencing a retired recipe ID
         CompoundTag root = buildLevelTag(DATA_VERSION,
             Map.of("alltheores", "4.0.4", "jaopca", "6.0.3.4", "mekanism", "10.7.0", "zoomify", "1.0.0"),
-            List.of("vanilla", "mod/alltheores", "mod/jaopca", "file/my-custom.zip", "reforging-ato-worldgen"),
+            List.of("vanilla", "mod/alltheores", "mod/jaopca", "file/my-custom.zip", "pack-worldgen"),
             List.of("some-disabled-pack"));
         CompoundTag player = new CompoundTag();
         ListTag inventory = new ListTag();
@@ -235,7 +236,7 @@ class DirectImportProfileTest {
         assertEquals("maxChunkLoad = 42\n", Files.readString(world.resolve("serverconfig/my-server.toml")));
         assertEquals("custom-datapack-bytes", Files.readString(world.resolve("datapacks/my-custom.zip")));
 
-        Path historyDir = saves.resolve(".resourceunified-migrations").resolve("FunWorld");
+        Path historyDir = saves.resolve(".resourceunified-migrations").resolve("SurvivalWorld");
         List<Path> runDirs;
         try (var stream = Files.list(historyDir)) {
             runDirs = stream.filter(Files::isDirectory).toList();
@@ -310,6 +311,61 @@ class DirectImportProfileTest {
         IOException orphanError = assertThrows(IOException.class,
             () -> DirectWorldImport.onWorldOpen(profileDir, orphanWorld, (m, p) -> {}));
         assertTrue(orphanError.getMessage().contains("Missing retained material pack record"), orphanError.getMessage());
+    }
+
+    @Test
+    void profileAliasesKeepPreviouslyMigratedVersionedReceiptsCompatibleAndUpgradable(@TempDir Path tempDir) throws IOException {
+        // 1. Migrate a world under an older versioned profile ID ("my-pack-0.80.0").
+        Path oldProfileDir = createMinimalProfileArtifacts(tempDir.resolve("profile-v1"));
+        JsonObject v1Json = baseProfileJson(oldProfileDir, "providers", true, false, List.of());
+        v1Json.addProperty("profile", "my-pack-0.80.0");
+        Files.writeString(oldProfileDir.resolve("profile.json"), v1Json.toString());
+        DirectImportProfile v1Profile = DirectImportProfile.read(oldProfileDir);
+
+        Path world = tempDir.resolve("saves").resolve("AliasWorld");
+        Files.createDirectories(world);
+        writeLevelDat(world.resolve("level.dat"), DATA_VERSION,
+            Map.of("alltheores", "4.0.4", "jaopca", "6.0.3.4"), List.of("vanilla"), List.of());
+
+        List<MigrationProgress.Snapshot> firstProgress = new ArrayList<>();
+        DirectWorldImport.onWorldOpen(oldProfileDir, world, (m, p) -> {}, firstProgress::add);
+        assertFalse(firstProgress.isEmpty(), "Expected live progress updates during actual migration");
+        assertTrue(Files.readString(world.resolve(DirectWorldImport.MARKER)).contains("\"profile\":\"my-pack-0.80.0\""));
+
+        // 2. Switch profile.json to timeless "my-pack" with profile_aliases: ["my-pack-0.80.0"] (no upgrade needed).
+        Path newProfileDir = createMinimalProfileArtifacts(tempDir.resolve("profile-v2"));
+        JsonObject v2Json = baseProfileJson(newProfileDir, "providers", true, false, List.of());
+        v2Json.addProperty("profile", "my-pack");
+        JsonArray aliases = new JsonArray();
+        aliases.add("my-pack-0.80.0");
+        v2Json.add("profile_aliases", aliases);
+        Files.writeString(newProfileDir.resolve("profile.json"), v2Json.toString());
+        DirectImportProfile v2Profile = DirectImportProfile.read(newProfileDir);
+        assertTrue(v2Profile.matchesProfileId("my-pack"));
+        assertTrue(v2Profile.matchesProfileId("my-pack-0.80.0"));
+        assertFalse(v2Profile.matchesProfileId("other-pack"));
+
+        // Re-opening emits ZERO progress snapshots (no client flicker!) and leaves receipt intact.
+        List<MigrationProgress.Snapshot> reopenProgress = new ArrayList<>();
+        DirectWorldImport.onWorldOpen(newProfileDir, world, (m, p) -> {}, reopenProgress::add);
+        assertTrue(reopenProgress.isEmpty(), "Already-migrated world must not trigger progress UI");
+
+        // 3. Future previous_material_profiles upgrade matches the legacy "my-pack-0.80.0" receipt via profile_aliases!
+        JsonObject prevEntry = new JsonObject();
+        prevEntry.addProperty("profile_sha256", v1Profile.hash());
+        prevEntry.addProperty("mapping_sha256", v1Profile.mappingHash());
+        prevEntry.addProperty("retained_sha256", v1Profile.retainedHash());
+        prevEntry.addProperty("core_version", "0.9.2");
+        JsonArray prevList = new JsonArray();
+        prevList.add(prevEntry);
+        v2Json.add("previous_material_profiles", prevList);
+        Files.writeString(newProfileDir.resolve("profile.json"), v2Json.toString());
+
+        List<MigrationProgress.Snapshot> upgradeProgress = new ArrayList<>();
+        DirectWorldImport.onWorldOpen(newProfileDir, world, (m, p) -> {}, upgradeProgress::add);
+        assertFalse(upgradeProgress.isEmpty(), "Expected previous_material_profiles upgrade to run via profile_aliases");
+        assertTrue(Files.readString(world.resolve(DirectWorldImport.MARKER)).contains("\"profile\":\"my-pack\""),
+            "Upgraded receipt should adopt the canonical timeless profile ID");
     }
 
     private static Path createMinimalProfileArtifacts(Path dir) throws IOException {

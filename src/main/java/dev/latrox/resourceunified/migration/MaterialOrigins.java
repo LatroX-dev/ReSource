@@ -94,6 +94,35 @@ public final class MaterialOrigins {
         }
     };
 
+    /** Precomputed immutable lookup tables reused across all documents in one migration run. */
+    static final class CapturePlan {
+        final Map<String, String> items;
+        final Map<String, String> blocks;
+        final Map<String, String> returnItems;
+        final Map<String, String> returnBlocks;
+        final Map<String, Integer> itemSourceCounts;
+        final Map<String, Integer> blockSourceCounts;
+
+        CapturePlan(Map<String, String> items, Map<String, String> blocks,
+                    Map<String, String> returnItems, Map<String, String> returnBlocks) {
+            this.items = safeMap(items);
+            this.blocks = safeMap(blocks);
+            this.returnItems = safeMap(returnItems);
+            this.returnBlocks = safeMap(returnBlocks);
+            this.itemSourceCounts = countSources(this.items);
+            this.blockSourceCounts = countSources(this.blocks);
+        }
+    }
+
+    static CapturePlan planCapture(
+        Map<String, String> items,
+        Map<String, String> blocks,
+        Map<String, String> returnItems,
+        Map<String, String> returnBlocks
+    ) {
+        return new CapturePlan(items, blocks, returnItems, returnBlocks);
+    }
+
     /**
      * Captures ambiguous material origins from one NBT document before forward {@link MaterialNbt#rewrite}.
      * Preserves valid prior ledger entries across re-installs and leaves {@code ledger} empty when unneeded.
@@ -106,12 +135,15 @@ public final class MaterialOrigins {
         Map<String, String> returnItems,
         Map<String, String> returnBlocks
     ) {
-        if (original == null || ledger == null) return;
+        capture(original, ledger, planCapture(items, blocks, returnItems, returnBlocks));
+    }
+
+    static void capture(CompoundTag original, CompoundTag ledger, CapturePlan plan) {
+        if (original == null || ledger == null || plan == null) return;
         if (!ledger.isEmpty() && ledger.getIntOr("v", 0) != SCHEMA) return;
         var prior = LedgerData.read(ledger);
         var next = new LedgerData();
-        new Capturer(safeMap(items), safeMap(blocks), safeMap(returnItems), safeMap(returnBlocks), prior, next)
-            .document(original);
+        new Capturer(plan, prior, next).document(original);
         next.writeInto(ledger);
     }
 
@@ -819,17 +851,13 @@ public final class MaterialOrigins {
         private final LedgerData prior;
         private final LedgerData next;
 
-        Capturer(
-            Map<String, String> items, Map<String, String> blocks,
-            Map<String, String> returnItems, Map<String, String> returnBlocks,
-            LedgerData prior, LedgerData next
-        ) {
-            this.items = items;
-            this.blocks = blocks;
-            this.returnItems = returnItems;
-            this.returnBlocks = returnBlocks;
-            this.itemSourceCounts = countSources(items);
-            this.blockSourceCounts = countSources(blocks);
+        Capturer(CapturePlan plan, LedgerData prior, LedgerData next) {
+            this.items = plan.items;
+            this.blocks = plan.blocks;
+            this.returnItems = plan.returnItems;
+            this.returnBlocks = plan.returnBlocks;
+            this.itemSourceCounts = plan.itemSourceCounts;
+            this.blockSourceCounts = plan.blockSourceCounts;
             this.prior = prior;
             this.next = next;
         }

@@ -1,1 +1,9 @@
-{"parent":"minecraft:block/cube_bottom_top","textures":{"side":"resourceunified:block/quantum_alloy_block_side","top":"resourceunified:block/quantum_alloy_block_top","bottom":"resourceunified:block/quantum_alloy_block_bottom"}}
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "particle": "resourceunified:block/quantum_alloy_block_side",
+    "side": "resourceunified:block/quantum_alloy_block_side",
+    "top": "resourceunified:block/quantum_alloy_block_top",
+    "bottom": "resourceunified:block/quantum_alloy_block_bottom"
+  }
+}

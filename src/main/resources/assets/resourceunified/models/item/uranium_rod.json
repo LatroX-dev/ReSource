@@ -1,1 +1,13 @@
-{"parent":"minecraft:item/generated","textures":{"layer0":"resourceunified:item/uranium_rod"}}
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "resourceunified:item/uranium_rod",
+    "layer1": {
+      "sprite": "resourceunified:item/uranium_rod_glow",
+      "neoforge_data": {
+        "light_emission": 15,
+        "ambient_occlusion": false
+      }
+    }
+  }
+}

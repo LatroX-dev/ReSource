@@ -1,1 +1,6 @@
-{"model":{"type":"minecraft:model","model":"resourceunified:item/charged_hexsteel_ingot"}}
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "resourceunified:item/charged_hexsteel_ingot"
+  }
+}

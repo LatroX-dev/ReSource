@@ -23,13 +23,18 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.StringTag;
 
 /** Local pack-author proof of the specific old instance, world settings, mappings and replacement data. */
-record DirectImportProfile(String id, String hash, int dataVersion, Set<String> providers, String mappingHash,
-                           String retainedHash, List<Variant> variants, boolean automatic, AutoMatchMode autoMatchMode,
-                           Set<String> sourceIdentityMods, Map<String, PreviousProfile> previousProfiles) {
+record DirectImportProfile(String id, Set<String> profileAliases, String hash, int dataVersion, Set<String> providers,
+                           String mappingHash, String retainedHash, List<Variant> variants, boolean automatic,
+                           AutoMatchMode autoMatchMode, Set<String> sourceIdentityMods,
+                           Map<String, PreviousProfile> previousProfiles) {
     enum AutoMatchMode { STRICT, PROVIDERS }
     record PreviousProfile(String mappingHash, String retainedHash, String coreVersion) {}
     record Variant(Map<String,String> files, Map<String,String> optionalFiles, Map<String,String> trees,
                    Map<String,String> worldTrees, Set<String> requiredPacks, String packsHash, String modsHash, String worldModsHash) {}
+
+    boolean matchesProfileId(String candidate) {
+        return candidate != null && (id.equals(candidate) || profileAliases.contains(candidate));
+    }
 
     static DirectImportProfile read(Path directory) throws IOException {
         var path = resolve(directory, "profile.json");
@@ -99,7 +104,12 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
                         throw new IOException("Invalid or duplicate previous material profile");
                 }
             }
-            return new DirectImportProfile(id, hex(sha().digest(bytes)), version, providers,
+            var profileAliases = json.has("profile_aliases") ? strings(json, "profile_aliases") : Set.<String>of();
+            for (String alias : profileAliases) {
+                if (!alias.matches("[A-Za-z0-9._-]{1,128}"))
+                    throw new IOException("Invalid profile alias");
+            }
+            return new DirectImportProfile(id, profileAliases, hex(sha().digest(bytes)), version, providers,
                 digest(json.get("mapping_sha256")), digest(json.get("retained_sha256")), List.copyOf(variants), automatic,
                 autoMatchMode, identity, Map.copyOf(previous));
         } catch (RuntimeException e) {
@@ -134,7 +144,7 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
     }
 
     void verify(Path instance, Path world) throws IOException {
-        if (variants.isEmpty()) throw new IOException("Manual direct import requires source_variants in " + id);
+        if (variants.isEmpty()) throw new IOException("Manual direct import requires source_variants in profile.json");
         Path level = resolve(world, "level.dat");
         if (!regular(level)) throw new IOException("Select an existing, stopped world");
         var signature = WorldSignature.read(readLevel(level));
@@ -157,7 +167,7 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
                 reasons.add(mismatch.getMessage());
             }
         }
-        throw new IOException("The selected instance or world does not match " + id + " (" + String.join(", ", reasons) + ")");
+        throw new IOException("The selected instance or world does not match the migration profile (" + String.join(", ", reasons) + ")");
     }
 
     private static CompoundTag readLevel(Path level) throws IOException {
@@ -245,8 +255,7 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
         if (autoMatchMode == AutoMatchMode.PROVIDERS) {
             if (java.util.Collections.disjoint(savedMods, providers)) return null;
             if (signature.version != dataVersion) {
-                throw new IOException("Unsupported world data version for " + id
-                    + " (expected " + dataVersion + ", found " + signature.version + ")");
+                throw new IOException("Unsupported world data version (expected " + dataVersion + ", found " + signature.version + ")");
             }
             return new SourceLevel(name, false);
         }
@@ -257,11 +266,11 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
             // not be silently replaced or opened with missing provider IDs.
             if ((!sourceIdentityMods.isEmpty() && savedMods.containsAll(sourceIdentityMods))
                     || variants.stream().anyMatch(v -> !v.requiredPacks.isEmpty() && signature.enabled.containsAll(v.requiredPacks)))
-                throw new IOException("Unrecognized saved mod versions for material migration of " + id);
+                throw new IOException("Unrecognized saved mod versions for automatic world migration");
             return null;
         }
-        if (!savedMods.containsAll(providers)) throw new IOException("Missing saved source provider for " + id);
-        if (signature.version != dataVersion) throw new IOException("Unsupported world data version for " + id);
+        if (!savedMods.containsAll(providers)) throw new IOException("Missing saved source provider for world migration");
+        if (signature.version != dataVersion) throw new IOException("Unsupported world data version (expected " + dataVersion + ", found " + signature.version + ")");
         var reasons = new java.util.LinkedHashSet<String>();
         for (var candidate : candidates) {
             if (!signature.matchesPacks(candidate)) {
@@ -275,7 +284,7 @@ record DirectImportProfile(String id, String hash, int dataVersion, Set<String> 
                 reasons.add(mismatch.getMessage());
             }
         }
-        throw new IOException("Unsupported saved world settings for " + id + " (" + String.join(", ", reasons) + ")");
+        throw new IOException("Unsupported saved world settings (" + String.join(", ", reasons) + ")");
     }
 
     private static void verifyFiles(Path base, Map<String,String> entries, boolean optional) throws IOException {

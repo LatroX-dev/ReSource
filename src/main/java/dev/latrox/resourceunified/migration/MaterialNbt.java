@@ -236,11 +236,18 @@ public final class MaterialNbt {
     private void section(CompoundTag storage, String paletteKey, String bitsKey, boolean legacy,
                          Map<Integer, CompoundTag> marks) {
         ListTag original = storage.getListOrEmpty(paletteKey);
+        boolean anyChange = false;
+        for (Tag value : original) {
+            if (!(value instanceof CompoundTag state)) throw bad("invalid section palette");
+            if (target(state.getStringOr("Name", ""), blocks) != null) {
+                anyChange = true;
+            }
+        }
+        if (!anyChange) return;
         int before = changes;
         var translated = new ListTag();
         for (Tag value : original) {
-            if (!(value instanceof CompoundTag state)) throw bad("invalid section palette");
-            var copy = state.copy();
+            var copy = ((CompoundTag) value).copy();
             state(copy);
             translated.add(copy);
         }

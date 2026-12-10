@@ -37,10 +37,18 @@ public final class DirectWorldImport {
 
     /** Called with Minecraft's exclusive session lock, only for actual play/server startup. */
     public static void onWorldOpen(Path world) throws IOException {
-        onWorldOpen(directory(), world, DirectWorldImport::checkTargets);
+        onWorldOpen(world, MigrationProgress.NOOP);
+    }
+
+    public static void onWorldOpen(Path world, MigrationProgress progress) throws IOException {
+        onWorldOpen(directory(), world, DirectWorldImport::checkTargets, progress);
     }
 
     static void onWorldOpen(Path directory, Path world, TargetCheck check) throws IOException {
+        onWorldOpen(directory, world, check, MigrationProgress.NOOP);
+    }
+
+    static void onWorldOpen(Path directory, Path world, TargetCheck check, MigrationProgress uiProgress) throws IOException {
         if (Files.notExists(directory.resolve("profile.json"), LinkOption.NOFOLLOW_LINKS)) return;
         var profile = DirectImportProfile.read(directory);
         if (!profile.automatic()) return;
@@ -48,9 +56,9 @@ public final class DirectWorldImport {
         Path marker = DirectImportProfile.resolve(root, MARKER);
         if (Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
             var receipt = verifyWorldReceipt(root, marker);
-            if (profile.id().equals(receipt.get("profile").getAsString())) {
+            if (profile.matchesProfileId(receipt.get("profile").getAsString())) {
                 var previous = profile.previousProfiles().get(receipt.get("profile_sha256").getAsString());
-                if (previous != null) upgradeMaterials(directory, root, profile, previous, check);
+                if (previous != null) upgradeMaterials(directory, root, profile, previous, check, uiProgress);
             }
             return;
         }
@@ -70,7 +78,7 @@ public final class DirectWorldImport {
                 String ledger = WorldTransaction.hash(root.resolve(WorldMappings.FILE_NAME));
                 for (var previous : profile.previousProfiles().values()) {
                     if (ledger.equals(previous.mappingHash()) && ProviderRetirement.matchesSnapshot(root, profile.providers(), previous.retainedHash())) {
-                        upgradeMaterials(directory, root, profile, previous, check);
+                        upgradeMaterials(directory, root, profile, previous, check, uiProgress);
                         break;
                     }
                 }
@@ -85,14 +93,16 @@ public final class DirectWorldImport {
                 || Files.exists(root.resolve(WorldFiles.ORIGINS), LinkOption.NOFOLLOW_LINKS))
             throw new IOException("The legacy world already contains material migration data; restore its matching records");
         var snapshot = readSnapshot(directory, profile, check);
-        com.mojang.logging.LogUtils.getLogger().info("Backing up and updating world {} for {}", root.getFileName(), profile.id());
-        String result = WorldTransaction.execute(root, snapshot.mapping(), false, Files.size(snapshot.archive()), staged -> {
+        String worldName = root.getFileName() != null ? root.getFileName().toString() : root.toString();
+        var progress = MigrationProgress.logging(worldName, uiProgress);
+        com.mojang.logging.LogUtils.getLogger().info("Backing up and updating world {}", worldName);
+        String result = WorldTransaction.execute(root, snapshot.mapping(), false, Files.size(snapshot.archive()), progress, staged -> {
             if (!level.equals(profile.automaticLevel(staged))) throw new IOException("Legacy world settings changed before backup");
             if (level.file().equals("level.dat_old")) {
                 // Both original files (including a damaged primary, if present) remain byte-exact in the backup.
                 Files.copy(staged.resolve(level.file()), staged.resolve("level.dat"), StandardCopyOption.REPLACE_EXISTING);
             }
-            String summary = new WorldFiles(staged, snapshot.mapping(), false, profile.providers()).convert();
+            String summary = new WorldFiles(staged, snapshot.mapping(), false, profile.providers(), progress).convert();
             if (!level.usesPackDefaults())
                 ProviderRetirement.installSnapshot(staged, profile.providers(), snapshot.archive(), profile.retainedHash(), true);
             writeAutomaticReceipt(staged, profile, level.usesPackDefaults());
@@ -106,21 +116,24 @@ public final class DirectWorldImport {
     }
 
     private static void upgradeMaterials(Path directory, Path root, DirectImportProfile profile,
-            DirectImportProfile.PreviousProfile previous, TargetCheck check) throws IOException {
+            DirectImportProfile.PreviousProfile previous, TargetCheck check, MigrationProgress uiProgress) throws IOException {
         verifyArtifact(root.resolve(WorldMappings.FILE_NAME), previous.mappingHash());
         var snapshot = readSnapshot(directory, profile, check);
-        String result = WorldTransaction.execute(root, snapshot.mapping(), false, Files.size(snapshot.archive()), staged -> {
+        String worldName = root.getFileName() != null ? root.getFileName().toString() : root.toString();
+        var progress = MigrationProgress.logging(worldName, uiProgress);
+        String result = WorldTransaction.execute(root, snapshot.mapping(), false, Files.size(snapshot.archive()), progress, staged -> {
             verifyArtifact(staged.resolve(WorldMappings.FILE_NAME), previous.mappingHash());
             Path marker = staged.resolve(MARKER);
             JsonObject priorReceipt = Files.exists(marker) ? verifyWorldReceipt(staged, marker) : null;
             boolean usesDefaults = priorReceipt != null && usesPackDefaults(priorReceipt);
             if (!usesDefaults && !ProviderRetirement.matchesSnapshot(staged, profile.providers(), previous.retainedHash()))
                 throw new IOException("The previous material rules do not match the pack update");
-            String summary = new WorldFiles(staged, snapshot.mapping(), false, profile.providers()).convert();
+            String summary = new WorldFiles(staged, snapshot.mapping(), false, profile.providers(), progress).convert();
             if (!usesDefaults)
                 ProviderRetirement.replaceSnapshot(staged, profile.providers(), snapshot.archive(), profile.retainedHash(), previous.retainedHash());
             if (priorReceipt != null && priorReceipt.get("schema").getAsInt() == 1) {
                 // Preserve the original folder selection and the first backup recorded by a manual import.
+                priorReceipt.addProperty("profile", profile.id());
                 priorReceipt.addProperty("profile_sha256", profile.hash());
                 Files.writeString(marker, priorReceipt.toString());
                 updateWorldReceipt(staged);
@@ -215,7 +228,11 @@ public final class DirectWorldImport {
     }
 
     public static Path importWorld(Path instance, Path sourceWorld, Path destinationWorld) throws IOException {
-        return importWorld(directory(), instance, sourceWorld, destinationWorld, DirectWorldImport::checkTargets);
+        return importWorld(instance, sourceWorld, destinationWorld, MigrationProgress.NOOP);
+    }
+
+    public static Path importWorld(Path instance, Path sourceWorld, Path destinationWorld, MigrationProgress progress) throws IOException {
+        return importWorld(directory(), instance, sourceWorld, destinationWorld, DirectWorldImport::checkTargets, progress);
     }
 
     private static void checkTargets(WorldMappings mappings, Set<String> providers) throws IOException {
@@ -234,6 +251,11 @@ public final class DirectWorldImport {
     interface TargetCheck { void verify(WorldMappings mappings, Set<String> providers) throws IOException; }
 
     static Path importWorld(Path directory, Path instance, Path sourceWorld, Path destinationWorld, TargetCheck check) throws IOException {
+        return importWorld(directory, instance, sourceWorld, destinationWorld, check, MigrationProgress.NOOP);
+    }
+
+    static Path importWorld(Path directory, Path instance, Path sourceWorld, Path destinationWorld,
+                            TargetCheck check, MigrationProgress uiProgress) throws IOException {
         Path source = sourceWorld.toAbsolutePath().normalize();
         Path instancePath = instance.toAbsolutePath().normalize();
         Path target = destinationWorld.toAbsolutePath().normalize();
@@ -265,7 +287,9 @@ public final class DirectWorldImport {
             }
             profile.verify(instancePath, source);
             var snapshot = readSnapshot(directory, profile, check);
-            return prepare(profile, instancePath, source, target, origin, snapshot.archive(), snapshot.mapping(), withLock);
+            String worldName = source.getFileName() != null ? source.getFileName().toString() : source.toString();
+            var progress = MigrationProgress.logging(worldName, uiProgress);
+            return prepare(profile, instancePath, source, target, origin, snapshot.archive(), snapshot.mapping(), withLock, progress);
         } catch (OverlappingFileLockException e) {
             throw new IOException("The source world is currently open", e);
         }
@@ -297,9 +321,10 @@ public final class DirectWorldImport {
     }
 
     private static Path prepare(DirectImportProfile profile, Path instance, Path source, Path target, String origin,
-                                Path archive, WorldMappings mappings, boolean hadLock) throws IOException {
+                                Path archive, WorldMappings mappings, boolean hadLock, MigrationProgress progress) throws IOException {
         Path realParent = target.getParent().toRealPath();
         Path physicalTarget = realParent.resolve(target.getFileName());
+        progress.update(MigrationProgress.Snapshot.of(MigrationProgress.Stage.PREPARING));
         long bytes = WorldTransaction.sizeOf(source);
         long headroom = Math.max(bytes / 10L, 16L * 1024L * 1024L);
         long required = Math.addExact(Math.addExact(Math.multiplyExact(bytes, 2L), Files.size(archive)), headroom);
@@ -313,11 +338,12 @@ public final class DirectWorldImport {
         Path stage = work.resolve("prepared");
         boolean published = false;
         try {
-            var original = WorldTransaction.snapshot(source, backup);
-            if (!original.equals(WorldTransaction.manifest(backup))) throw new IOException("Source backup verification failed");
-            WorldTransaction.snapshot(backup, stage);
-            if (!original.equals(WorldTransaction.manifest(stage))) throw new IOException("Working copy verification failed");
-            String summary = new WorldFiles(stage, mappings, false, profile.providers()).convert();
+            var original = WorldTransaction.snapshot(source, backup, progress, MigrationProgress.Stage.BACKING_UP);
+            if (!original.equals(WorldTransaction.manifest(backup, progress, MigrationProgress.Stage.VERIFYING_BACKUP)))
+                throw new IOException("Source backup verification failed");
+            var stagedFromBackup = WorldTransaction.snapshot(backup, stage, progress, MigrationProgress.Stage.STAGING);
+            if (!original.equals(stagedFromBackup)) throw new IOException("Working copy verification failed");
+            String summary = new WorldFiles(stage, mappings, false, profile.providers(), progress).convert();
             ProviderRetirement.installSnapshot(stage, profile.providers(), archive, profile.retainedHash());
             // Only a fully prepared world can carry this receipt; the original and unrelated world folders never receive it.
             var result = new JsonObject();
@@ -334,16 +360,19 @@ public final class DirectWorldImport {
             Files.createDirectories(ui.getParent());
             Files.writeString(ui, "{\"schema\":1,\"handled\":true}", StandardOpenOption.CREATE_NEW);
             Files.writeString(work.resolve("result.txt"), "READY install\n" + summary + "\nBackup: " + backup.getFileName() + "\n");
+            progress.update(MigrationProgress.Snapshot.of(MigrationProgress.Stage.FINALIZING));
             if (!original.equals(WorldTransaction.manifest(source))
                     || hadLock != Files.exists(source.resolve("session.lock"), LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("The source world changed during import");
             profile.verify(instance, source);
+            progress.update(new MigrationProgress.Snapshot(MigrationProgress.Stage.INSTALLING, 0L, 1L, 0L, 0L, 0L, 0L));
             WorldTransaction.syncTree(work);
             WorldTransaction.syncDirectory(base);
             WorldTransaction.syncDirectory(realParent);
             WorldTransaction.publishNewWorld(stage, physicalTarget);
             published = true;
             WorldTransaction.syncDirectory(realParent);
+            progress.update(new MigrationProgress.Snapshot(MigrationProgress.Stage.INSTALLING, 1L, 1L, 0L, 0L, 0L, 0L));
             return target;
         } finally {
             if (!published) WorldTransaction.deleteTree(work);
@@ -359,7 +388,7 @@ public final class DirectWorldImport {
                 if (old.get("schema").getAsInt() == 1 && old.get("source_path_sha256").getAsString().equals(origin)
                         && old.get("destination_path_sha256").getAsString().equals(DirectImportProfile.textHash(target.toString()))
                         && old.get("profile_sha256").getAsString().equals(profile.hash())
-                        && old.get("profile").getAsString().equals(profile.id())) {
+                        && profile.matchesProfileId(old.get("profile").getAsString())) {
                     Path ledger = DirectImportProfile.resolve(target, WorldMappings.FILE_NAME);
                     if (DirectImportProfile.regular(ledger) && old.get("ledger_sha256").getAsString().equals(WorldTransaction.hash(ledger))
                             && ProviderRetirement.matchesSnapshot(target, profile.providers(), profile.retainedHash()))

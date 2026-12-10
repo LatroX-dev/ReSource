@@ -433,7 +433,10 @@ public final class MaterialCandidates {
                     || !source.equals(blocks.getKey(ab.getBlock())) || !target.equals(blocks.getKey(bb.getBlock()))
                     || !compatibleBlock(ab.getBlock(), bb.getBlock())) return;
         }
-        if (!view.checkPrototype(source, target, Set.of()).allowed()) return;
+        Set<Identifier> ignoredComponents = rule != null
+            ? rule.ignoredPrototypeComponents()
+            : config.defaults().ignoredPrototypeComponents();
+        if (!view.checkPrototype(source, target, ignoredComponents).allowed()) return;
         claims.computeIfAbsent(source, x -> new HashSet<>()).add(target);
     }
 

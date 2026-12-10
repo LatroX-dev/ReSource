@@ -143,9 +143,8 @@ public final class MissingMaterialItems {
                 };
                 if (form == null) continue;
                 boolean blockForm = form == MaterialForm.BLOCK || form == MaterialForm.RAW_BLOCK;
-                String matKey = parts.length == 2
-                    ? (form == MaterialForm.RAW_BLOCK ? parts[1].substring(4) : parts[1]) : null;
-                String target = matKey != null && !matKey.isEmpty() ? form.defaultId(matKey).toString() : null;
+                String matKey = tagMaterialKey(parts, form);
+                String target = matKey != null ? form.defaultId(matKey).toString() : null;
                 for (var holder : tag.contents()) {
                     String source = registry.getKey(holder.value()).toString();
                     if (!external(source) || (holder.value() instanceof BlockItem) != blockForm) continue;
@@ -300,32 +299,51 @@ public final class MissingMaterialItems {
         return Set.copyOf(ids);
     }
 
+    static @Nullable String tagMaterialKey(String[] parts, MaterialForm form) {
+        if (parts.length != 2 || parts[1].contains("/")) return null;
+        if (parts[0].equals("storage_blocks") && parts[1].equals("raw")) return null;
+        String matKey = form == MaterialForm.RAW_BLOCK ? parts[1].substring(4) : parts[1];
+        return matKey.isEmpty() ? null : matKey;
+    }
+
+    static @Nullable String materialFromPath(String path) {
+        if (path.startsWith("raw_") && path.endsWith("_block")) {
+            return path.length() > 10 ? path.substring(4, path.length() - 6) : null;
+        }
+        if (path.endsWith("_block")) return path.length() > 6 ? path.substring(0, path.length() - 6) : null;
+        if (path.endsWith("_ingot")) return path.length() > 6 ? path.substring(0, path.length() - 6) : null;
+        if (path.endsWith("_nugget")) return path.length() > 7 ? path.substring(0, path.length() - 7) : null;
+        if (path.endsWith("_dust")) return path.length() > 5 ? path.substring(0, path.length() - 5) : null;
+        if (path.endsWith("_gem")) return path.length() > 4 ? path.substring(0, path.length() - 4) : null;
+        if (path.startsWith("raw_")) return path.length() > 4 ? path.substring(4) : null;
+        return null;
+    }
+
+    static @Nullable String formKeyFromPath(String path) {
+        if (path.startsWith("raw_") && path.endsWith("_block")) {
+            return path.length() > 10 ? "raw_block" : null;
+        }
+        if (path.endsWith("_block")) return path.length() > 6 ? "block" : null;
+        if (path.endsWith("_ingot")) return path.length() > 6 ? "ingot" : null;
+        if (path.endsWith("_nugget")) return path.length() > 7 ? "nugget" : null;
+        if (path.endsWith("_dust")) return path.length() > 5 ? "dust" : null;
+        if (path.endsWith("_gem")) return path.length() > 4 ? "gem" : null;
+        if (path.startsWith("raw_")) return path.length() > 4 ? "raw" : null;
+        return null;
+    }
+
     private static @Nullable String material(String canonical) {
         String path = Identifier.parse(canonical).getPath();
         var custom = ReSource.customMaterials().byPath().get(path);
         if (custom != null) return custom.material().id();
-        if (path.startsWith("raw_") && path.endsWith("_block")) return path.substring(4, path.length() - 6);
-        if (path.endsWith("_block")) return path.substring(0, path.length() - 6);
-        if (path.endsWith("_ingot")) return path.substring(0, path.length() - 6);
-        if (path.endsWith("_nugget")) return path.substring(0, path.length() - 7);
-        if (path.endsWith("_dust")) return path.substring(0, path.length() - 5);
-        if (path.endsWith("_gem")) return path.substring(0, path.length() - 4);
-        if (path.startsWith("raw_")) return path.substring(4);
-        return null;
+        return materialFromPath(path);
     }
 
     private static @Nullable String formKey(String canonical) {
         String path = Identifier.parse(canonical).getPath();
         var custom = ReSource.customMaterials().byPath().get(path);
         if (custom != null) return custom.form().key();
-        if (path.startsWith("raw_") && path.endsWith("_block")) return "raw_block";
-        if (path.endsWith("_block")) return "block";
-        if (path.endsWith("_ingot")) return "ingot";
-        if (path.endsWith("_nugget")) return "nugget";
-        if (path.endsWith("_dust")) return "dust";
-        if (path.endsWith("_gem")) return "gem";
-        if (path.startsWith("raw_")) return "raw";
-        return null;
+        return formKeyFromPath(path);
     }
 
     private static boolean external(String id) { return id.indexOf(':') > 0 && !id.startsWith("minecraft:") && !id.startsWith(ReSource.ID + ":"); }

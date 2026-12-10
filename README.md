@@ -21,12 +21,12 @@
 
 ## What ReSource does
 
-- **Automatic multi-mod unification.** Only materials independently supplied by two or more mods are unified by default. Unique single-provider ores keep their original blocks and drops unless you opt into `"unify_single_provider_ores": true`. ReSource adds zero stray ore deposits on its own.
-- **Centralized ore &amp; worldgen management.** Control ore spawn rates (`count_multiplier`), Y-ranges (`min_y` / `max_y`), and allowed/excluded dimensions across *all* installed mods from one optional, live-reloadable `config/resourceunified/worldgen.json`—and measure real chunks with `/resourceunified scan-ores`.
-- **Smart recipe unification &amp; deduplication.** Normalizes crafting, smelting, villager trades, anvil repairs, and outputs across 17 built-in machine mod families (plus custom JSON/datapack adapters), automatically collapsing identical duplicate recipes while protecting questbooks and guidebooks.
-- **Standalone EMI &amp; JEI integration.** Hides unused ReSource items and replaced duplicate supplier items, preserves `@mod` / `@/regex/` provider attribution and localized search aliases, deduplicates EMI tag pages, projects recipe slots and BoM trees, and generates live **Ore Generation** pages from active server placements.
-- **Safe, reversible world migration &amp; storage protection.** Keeps saved ores, chests, barrels, backpacks, drawers, machines, offline player inventories, and digital storage intact across supplier changes—with verified backups, live progress reporting, and a reversible removal path (`/resourceunified migrate remove`). *Note: the one-time world migration automatically creates a full verified backup and displays live progress; on large or older worlds this step can take several minutes—do not close the game while it runs.*
-- **In-game Config GUI &amp; public Java API.** Edit core toggles directly from NeoForge's **Mods → ReSource → Config** screen without overwriting custom pack files, or integrate from mods and [KubeJS](https://www.curseforge.com/minecraft/mc-mods/kubejs) via `dev.latrox.resourceunified.api.ReSourceApi`.
+- **Automatic multi-mod unification.** Only materials supplied by two or more mods are unified by default—unique single-mod ores keep their native blocks and drops unless enabled in config. ReSource adds zero stray ores on its own.
+- **Centralized ore &amp; worldgen control.** Adjust ore spawn rates, Y-ranges, and dimensions across all installed mods from one live-reloadable config (`config/resourceunified/worldgen.json`), and check real chunks with `/resourceunified scan-ores`.
+- **Clean recipes &amp; deduplication.** Unifies crafting, smelting, villager trades, anvil repairs, and 17 machine mod families while automatically removing duplicate recipes without breaking questbooks or guidebooks.
+- **Built-in EMI &amp; JEI support.** Hides unused and duplicate items, keeps `@mod` search working, cleans up recipe lists, and adds live **Ore Generation** pages.
+- **Safe, reversible world migration.** Keeps saved ores, chests, backpacks, drawers, machines, and digital storage intact across mod changes—with automatic backups, a live progress screen, and a clean removal option. *Note: on large or older worlds, the one-time migration can take a few minutes—keep the game open until it finishes.*
+- **In-game Config &amp; Modpack API.** Adjust core toggles from **Mods → ReSource → Config**, or customize materials and recipes via config files or `ReSourceApi`.
 
 ![ReSource in-game ores across Stone, Deepslate, Nether, and End with Jade harvest tier info](artwork/listing/screenshots/ores-showcase-ingame.jpg)
 

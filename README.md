@@ -5,7 +5,7 @@
 <h1 align="center">ReSource</h1>
 
 <p align="center">
-  <strong>Zero-config ore &amp; material unification, centralized worldgen control, smart recipe deduplication, EMI/JEI integration, and safe world migration for Minecraft &amp; NeoForge.</strong>
+  <strong>Automatic ore &amp; material unification, centralized worldgen control, smart recipe deduplication, EMI/JEI integration, and safe world migration for Minecraft &amp; NeoForge.</strong>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/License-LGPL--3.0-475569?style=flat-square" alt="LGPL-3.0-only">
 </p>
 
-**ReSource is an ore, material &amp; worldgen unification mod for Minecraft, developed for [LatroX's Xtreme – Tech ReForging](https://www.curseforge.com/minecraft/modpacks/latroxs-xtreme-tech-reforging)** alongside its sister mod **[ReMatter](https://www.curseforge.com/minecraft/mc-mods/rematter)**. It also runs completely standalone in any modpack—drop it into `mods/` and it works out of the box with zero configuration required.
+**ReSource is an ore, material &amp; worldgen unification mod for Minecraft, developed for [LatroX's Xtreme – Tech ReForging](https://www.curseforge.com/minecraft/modpacks/latroxs-xtreme-tech-reforging)** alongside its sister mod **[ReMatter](https://www.curseforge.com/minecraft/mc-mods/rematter)**. It also runs completely standalone in any modpack—drop it into `mods/` and it works out of the box out of the box, with optional full pack configuration.
 
 ![ReSource unified material catalog across metals, alloys, and minerals](artwork/listing/screenshots/material-showcase.jpg)
 

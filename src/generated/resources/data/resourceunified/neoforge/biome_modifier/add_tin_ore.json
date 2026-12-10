@@ -1,0 +1,15 @@
+{
+  "type": "resourceunified:add_ore_features",
+  "biomes": "#resourceunified:has_ore/tin",
+  "features": [
+    "resourceunified:tin_ore_small",
+    "resourceunified:tin_ore_large",
+    "resourceunified:tin_ore_upper",
+    "resourceunified:tin_ore_shallow",
+    "resourceunified:tin_ore_middle",
+    "resourceunified:tin_ore_scattered_small",
+    "resourceunified:tin_ore_scattered"
+  ],
+  "material": "tin",
+  "step": "underground_ores"
+}

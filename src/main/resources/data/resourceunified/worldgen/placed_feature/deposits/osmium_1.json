@@ -1,0 +1,1 @@
+{"feature":"resourceunified:deposits/osmium_1","placement":[{"count":6,"type":"minecraft:count"},{"type":"minecraft:in_square"},{"height":{"type":"minecraft:trapezoid","min_inclusive":{"absolute":-32},"max_inclusive":{"absolute":56}},"type":"minecraft:height_range"},{"type":"minecraft:biome"}]}

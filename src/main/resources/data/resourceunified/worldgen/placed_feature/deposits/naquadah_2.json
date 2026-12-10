@@ -1,0 +1,1 @@
+{"feature":"resourceunified:deposits/naquadah_2","placement":[{"count":8,"type":"minecraft:count"},{"type":"minecraft:in_square"},{"height":{"type":"minecraft:trapezoid","min_inclusive":{"absolute":-62},"max_inclusive":{"absolute":-59}},"type":"minecraft:height_range"},{"type":"minecraft:biome"}]}

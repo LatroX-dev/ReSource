@@ -1,0 +1,15 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "resourceunified:block/deepslate_silver_ore"
+      },
+      {
+        "model": "resourceunified:block/deepslate_silver_ore_2"
+      },
+      {
+        "model": "resourceunified:block/deepslate_silver_ore_3"
+      }
+    ]
+  }
+}

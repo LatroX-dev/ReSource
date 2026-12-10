@@ -1,0 +1,15 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "resourceunified:block/deepslate_nickel_ore"
+      },
+      {
+        "model": "resourceunified:block/deepslate_nickel_ore_2"
+      },
+      {
+        "model": "resourceunified:block/deepslate_nickel_ore_3"
+      }
+    ]
+  }
+}

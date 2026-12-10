@@ -1,0 +1,108 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+group = 'dev.latrox.resourceunified'
+version = mod_version
+base.archivesName = 'resourceunified'
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = uri('https://cursemaven.com') } }
+        filter { includeModule('curse.maven', 'emi-port-forward-1654612') }
+    }
+    exclusiveContent {
+        forRepository { maven { url = uri('https://maven.blamejared.com') } }
+        filter { includeGroup('mezz.jei') }
+    }
+}
+
+dependencies {
+    compileOnly 'curse.maven:emi-port-forward-1654612:9587229'
+    compileOnly 'mezz.jei:jei-26.1.2-common-api:29.53.0.114'
+    compileOnly 'mezz.jei:jei-26.1.2-neoforge-api:29.53.0.114'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.4'
+}
+
+sourceSets.test {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+}
+
+sourceSets.main.resources {
+    srcDir 'src/generated/resources'
+    exclude '.cache/**'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('processResources') {
+    includeEmptyDirs = false
+    def versions = [modVersion: mod_version, neoVersion: neo_version, mcVersion: minecraft_version, modLicense: mod_license]
+    inputs.properties(versions)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(versions) }
+
+    // Publish equivalent forms when Minecraft loads data packs. A pre-registry form
+    // generator must still register its own existing blocks and items for old saves.
+    def derivedForms = ['storage_blocks', 'nuggets', 'dusts', 'small_dusts', 'tiny_dusts', 'gears', 'plates',
+                        'rods', 'screws', 'wires'] as Set
+    eachFile { resource ->
+        def match = resource.path =~ /^data\/c\/tags\/(item|block)\/([^\/.]+)(\.json|\/.*)$/
+        if (match.matches() && derivedForms.contains(match.group(2))) {
+            resource.path = 'material_forms/' + resource.path
+        }
+    }
+}
+
+tasks.withType(Jar).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    manifest {
+        attributes(
+            'Specification-Title': 'ReSource',
+            'Specification-Vendor': 'LatroX',
+            'Specification-Version': '1',
+            'Implementation-Title': 'ReSource',
+            'Implementation-Version': project.version,
+            'Implementation-Vendor': 'LatroX'
+        )
+    }
+    from(rootProject.projectDir) {
+        include 'COPYING', 'COPYING.LESSER', 'LICENSE-ASSETS.md'
+        into 'META-INF'
+    }
+}
+
+neoForge {
+    version = neo_version
+    mods {
+        resourceunified { sourceSet(sourceSets.main) }
+    }
+    runs {
+        client {
+            client()
+            gameDirectory = file('build/run-client')
+        }
+        server {
+            server()
+            gameDirectory = file(providers.gradleProperty('reSourceServerDir').getOrElse('build/run-server'))
+            programArgument '--nogui'
+        }
+        data {
+            clientData()
+            gameDirectory = file('build/run-data')
+            programArguments.addAll '--mod', 'resourceunified', '--all',
+                '--output', file('src/generated/resources').absolutePath,
+                '--existing', file('src/main/resources').absolutePath
+        }
+    }
+}

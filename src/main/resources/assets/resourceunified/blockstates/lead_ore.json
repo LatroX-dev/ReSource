@@ -1,0 +1,15 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "resourceunified:block/lead_ore"
+      },
+      {
+        "model": "resourceunified:block/lead_ore_2"
+      },
+      {
+        "model": "resourceunified:block/lead_ore_3"
+      }
+    ]
+  }
+}

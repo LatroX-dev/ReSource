@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/otherworld_wood_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:otherworld_wood_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

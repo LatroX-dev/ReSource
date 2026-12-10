@@ -1,0 +1,1 @@
+{"type":"resourceunified:add_ore_features","material":"platinum","biomes":{"type":"neoforge:and","values":["#resourceunified:has_ore/platinum","#resourceunified:ore_habitat/platinum_1"]},"features":"resourceunified:deposits/platinum_1","step":"underground_ores"}

@@ -1,0 +1,26 @@
+{
+  "values": [
+    "#c:wires/aluminum",
+    "#c:wires/bronze",
+    "#c:wires/constantan",
+    "#c:wires/copper",
+    "#c:wires/electrum",
+    "#c:wires/enderium",
+    "#c:wires/energized_copper",
+    "#c:wires/energized_gold",
+    "#c:wires/gold",
+    "#c:wires/invar",
+    "#c:wires/iridium",
+    "#c:wires/iron",
+    "#c:wires/lead",
+    "#c:wires/netherite",
+    "#c:wires/nickel",
+    "#c:wires/obsidian",
+    "#c:wires/plutonium",
+    "#c:wires/silver",
+    "#c:wires/steel",
+    "#c:wires/superconductor",
+    "#c:wires/tin",
+    "#c:wires/uranium"
+  ]
+}

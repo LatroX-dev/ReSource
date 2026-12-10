@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "profile_id": "independent-cobalt-example",
+  "require_client_config_match": true,
+  "defaults": {
+    "supplier_preference": [
+      "resourceunified"
+    ],
+    "missing_provider": "fallback",
+    "uses": [
+      "recipes",
+      "loot",
+      "pickup",
+      "inventory"
+    ],
+    "allowed_stack_components": [
+      "minecraft:custom_name",
+      "minecraft:lore"
+    ],
+    "ignored_prototype_components": []
+  },
+  "materials": [
+    {
+      "id": "cobalt",
+      "display_name": "Cobalt",
+      "forms": [
+        "ore",
+        "deepslate_ore",
+        "raw",
+        "raw_block",
+        "ingot",
+        "nugget",
+        "dust",
+        "plate",
+        "block"
+      ],
+      "mining_tier": "iron",
+      "light_level": 0,
+      "color": "#3B74D6",
+      "recipes": {
+        "smelting": true,
+        "blasting": true,
+        "packing": true,
+        "unpacking": true
+      }
+    }
+  ],
+  "selections": [
+    {
+      "material": "tin",
+      "form": "ingot",
+      "supplier_preference": [
+        "energizedpower",
+        "resourceunified"
+      ],
+      "missing_provider": "fallback",
+      "uses": [
+        "recipes",
+        "loot",
+        "pickup"
+      ]
+    },
+    {
+      "material": "tin",
+      "form": "plate",
+      "supplier_preference": [
+        "resourceunified",
+        "energizedpower"
+      ],
+      "missing_provider": "fallback",
+      "uses": [
+        "recipes",
+        "loot",
+        "pickup"
+      ]
+    },
+    {
+      "material": "tin",
+      "form": "dust",
+      "supplier_preference": [
+        "resourceunified",
+        "energizedpower"
+      ],
+      "missing_provider": "fallback",
+      "uses": [
+        "recipes",
+        "loot",
+        "pickup"
+      ]
+    },
+    {
+      "material": "tin",
+      "form": "raw",
+      "supplier_preference": [
+        "resourceunified",
+        "energizedpower"
+      ],
+      "missing_provider": "fallback",
+      "uses": [
+        "loot",
+        "pickup"
+      ]
+    },
+    {
+      "material": "cobalt",
+      "form": "ingot",
+      "supplier_preference": [
+        "resourceunified"
+      ],
+      "missing_provider": "fail",
+      "uses": [
+        "recipes",
+        "loot",
+        "pickup"
+      ]
+    }
+  ]
+}

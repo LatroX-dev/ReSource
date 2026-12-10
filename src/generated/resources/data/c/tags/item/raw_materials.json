@@ -1,0 +1,25 @@
+{
+  "values": [
+    "#c:raw_materials/aluminum",
+    "#c:raw_materials/boron",
+    "#c:raw_materials/chromium",
+    "#c:raw_materials/cinnabar",
+    "#c:raw_materials/desh",
+    "#c:raw_materials/iesnium",
+    "#c:raw_materials/infinity",
+    "#c:raw_materials/iridium",
+    "#c:raw_materials/lead",
+    "#c:raw_materials/naquadah",
+    "#c:raw_materials/nickel",
+    "#c:raw_materials/novite",
+    "#c:raw_materials/osmium",
+    "#c:raw_materials/platinum",
+    "#c:raw_materials/plutonium",
+    "#c:raw_materials/silicon",
+    "#c:raw_materials/silver",
+    "#c:raw_materials/tin",
+    "#c:raw_materials/titanium",
+    "#c:raw_materials/uranium",
+    "#c:raw_materials/zinc"
+  ]
+}

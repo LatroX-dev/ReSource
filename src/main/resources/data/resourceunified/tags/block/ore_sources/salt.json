@@ -1,0 +1,6 @@
+{
+  "values": [
+    { "id": "croptopia:salt_ore", "required": false },
+    { "id": "mekanism:block_salt", "required": false }
+  ]
+}

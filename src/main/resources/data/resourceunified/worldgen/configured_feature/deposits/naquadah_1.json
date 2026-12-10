@@ -1,0 +1,1 @@
+{"type":"minecraft:ore","config":{"targets":[{"target":{"block":"minecraft:end_stone","predicate_type":"minecraft:block_match"},"state":{"Name":"resourceunified:end_naquadah_ore"}}],"size":6,"discard_chance_on_air_exposure":0.0}}

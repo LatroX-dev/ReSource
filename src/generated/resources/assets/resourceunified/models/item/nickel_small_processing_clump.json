@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "resourceunified:item/nickel_small_processing_clump"
+  }
+}

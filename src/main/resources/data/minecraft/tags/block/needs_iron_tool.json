@@ -1,0 +1,9 @@
+{
+  "values": [
+    "resourceunified:silver_ore",
+    "resourceunified:deepslate_silver_ore",
+    "resourceunified:silver_block",
+    "resourceunified:raw_silver_block",
+    "#resourceunified:catalog/needs_iron_tool"
+  ]
+}

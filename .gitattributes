@@ -1,0 +1,6 @@
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+# Keep the upstream license text verbatim.
+COPYING.LESSER text eol=lf whitespace=-blank-at-eol
+# The fourth TSV field is empty for materials without tool durability.
+src/main/resources/resourceunified/materials.tsv whitespace=-blank-at-eol

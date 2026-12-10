@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/imperium_gem_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:imperium_gem_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

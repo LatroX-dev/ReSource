@@ -1,0 +1,563 @@
+package dev.latrox.resourceunified.migration;
+
+import dev.latrox.resourceunified.NativeOrePlacements;
+import dev.latrox.resourceunified.ReSource;
+import dev.latrox.resourceunified.pack.PackConfig;
+import dev.latrox.resourceunified.pack.MaterialFamilies;
+import dev.latrox.resourceunified.pack.MaterialTagPolicy;
+import dev.latrox.resourceunified.pack.SelectionResolver;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.tags.TagKey;
+import net.neoforged.neoforge.common.conditions.ICondition;
+import org.jspecify.annotations.Nullable;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
+
+/** Matches actual tagged forms and explicit aliases. A path alone never establishes equivalence. */
+public final class MaterialCandidates {
+    static final TagKey<Item> EXTERNALLY_MANAGED = TagKey.create(Registries.ITEM, local("externally_managed_materials"));
+    private static final Map<String, String> FORMS = Map.ofEntries(
+        Map.entry("raw_materials", "raw"), Map.entry("storage_blocks", "block"),
+        Map.entry("ingots", "ingot"), Map.entry("gems", "gem"), Map.entry("nuggets", "nugget"),
+        Map.entry("dusts", "dust"), Map.entry("small_dusts", "small_dust"), Map.entry("tiny_dusts", "tiny_dust"),
+        Map.entry("plates", "plate"), Map.entry("gears", "gear"), Map.entry("rods", "rod"),
+        Map.entry("wires", "wire"), Map.entry("screws", "screw"), Map.entry("pellets", "pellet"),
+        Map.entry("clumps", "clump"), Map.entry("crystals", "crystal"), Map.entry("shards", "shard"),
+        Map.entry("dirty_dusts", "dirty_dust"), Map.entry("fragments", "fragment"), Map.entry("ores", "ore"));
+    // A mod's own processing tag distinguishes (for example) a machine clump from a
+    // different mod's clump of the same element. More than one ReSource form is ambiguous.
+    private static final Map<String, List<String>> PROCESSING = Map.of(
+        "clumps", List.of("clump", "processing_clump"), "small_clumps", List.of("small_processing_clump"),
+        "crystals", List.of("crystal"), "shards", List.of("shard"), "dirty_dusts", List.of("dirty_dust"),
+        "enriched", List.of("enriched"), "gems", List.of("gem", "processing_gem"),
+        "clusters", List.of("arcane_cluster"));
+    private boolean isProtected(Identifier id) {
+        return config.isProtectedMod(id.getNamespace());
+    }
+    private final Registry<Item> items;
+    private final Registry<Block> blocks;
+    private final PackConfig config;
+    private final Map<Identifier, Set<Identifier>> itemTags = new HashMap<>();
+    private final Map<Identifier, Set<Identifier>> blockTags = new HashMap<>();
+    private final Map<Identifier, Set<Identifier>> explicitOres = new HashMap<>();
+    private final Map<String, Set<Identifier>> canonicalTags = new HashMap<>();
+    private final Map<Identifier, PackConfig.SelectionRule> rules = new HashMap<>();
+    private final Map<Identifier, Set<Identifier>> selectedSources = new HashMap<>();
+    private final Map<Identifier, Identifier> configuredOwners = new HashMap<>();
+    private final Map<Identifier, Set<Identifier>> claims = new HashMap<>();
+    private final Set<Identifier> externalOwner = new HashSet<>();
+    private final Map<Identifier, Identifier> preferredOwner = new HashMap<>();
+
+    private final Set<Identifier> managedForms = new HashSet<>();
+    private final SelectionResolver.RegistryView view;
+
+    private MaterialCandidates(Registry<Item> items, Registry<Block> blocks, PackConfig config,
+                               SelectionResolver.RegistryView view) {
+        this.items = items;
+        this.blocks = blocks;
+        this.config = config;
+        this.view = view;
+    }
+
+    static WorldMappings discover(MinecraftServer server, WorldMappings history) throws IOException {
+        var config = ReSource.packConfig();
+        var view = SelectionResolver.liveView(null);
+        var scan = new MaterialCandidates(server.registryAccess().lookupOrThrow(Registries.ITEM),
+            server.registryAccess().lookupOrThrow(Registries.BLOCK), config, view);
+        scan.scan(SelectionResolver.resolve(config, view), null);
+        return scan.finish(history, ProviderRetirement.active());
+    }
+
+    /** A ReSource registration is a possible representative, never another supplier. */
+    public record ActiveForms(Map<Identifier, Identifier> replacements, Set<Identifier> active) {}
+
+    public static ActiveForms automaticForms(SelectionResolver.ResolutionSnapshot explicit,
+            SelectionResolver.RegistryView view, ICondition.@Nullable IContext context) {
+        var declared = TagKey.create(Registries.ITEM, local("active_material_forms"));
+        boolean managed = context == null ? BuiltInRegistries.ITEM.get(EXTERNALLY_MANAGED).isPresent()
+                                          : context.isTagLoaded(EXTERNALLY_MANAGED);
+        ActiveForms forms;
+        if (managed && (context == null ? BuiltInRegistries.ITEM.get(declared).isPresent() : context.isTagLoaded(declared))) {
+            var active = customForms(explicit.config());
+            active.addAll(view.tagItems(declared.location()));
+            forms = new ActiveForms(Map.of(), Set.copyOf(active));
+        } else {
+            var scan = new MaterialCandidates(BuiltInRegistries.ITEM, BuiltInRegistries.BLOCK, explicit.config(), view);
+            try {
+                scan.scan(explicit, context);
+            } catch (IOException e) {
+                throw new IllegalStateException(e.getMessage(), e);
+            }
+            forms = scan.automatic(managed, MaterialFamilies.primaryOwners(null, context));
+        }
+        if (explicit.outcomes().isEmpty()) return forms;
+        var active = new HashSet<>(forms.active());
+        for (var rule : explicit.config().selections()) {
+            var target = explicit.outcomes().get(rule.ruleKey()).resolvedTarget();
+            var own = rule.defaultResourceUnifiedId();
+            if (own != null) active.remove(own);
+            if (target != null && target.getNamespace().equals(ReSource.ID)) active.add(target);
+        }
+        return new ActiveForms(forms.replacements(), Set.copyOf(active));
+    }
+
+    private static HashSet<Identifier> customForms(PackConfig config) {
+        var active = new HashSet<Identifier>();
+        for (var material : config.materials())
+            for (var form : material.forms()) active.add(local(form.registryPath(material.id())));
+        return active;
+    }
+
+    private ActiveForms automatic(boolean managed, Map<String, Set<String>> primaryOwners) {
+        var groups = new HashMap<Identifier, List<Identifier>>();
+        claims.forEach((source, targets) -> {
+            if (targets.size() == 1) groups.computeIfAbsent(targets.iterator().next(), id -> new ArrayList<>()).add(source);
+        });
+        var retained = itemTags.getOrDefault(local("retained_forms"), Set.of());
+        var declared = itemTags.get(local("active_material_forms"));
+        var result = new HashMap<Identifier, Identifier>();
+        var active = customForms(config);
+        var customSet = Set.copyOf(active);
+        if (declared != null) active.addAll(declared);
+        // Keep a saved material when its only source was retired and is no longer installed.
+        for (var target : retained) {
+            var family = MaterialFamilies.family(target);
+            if (declared == null && (family == null || !primaryOwners.containsKey(family)) && !groups.containsKey(target))
+                active.add(target);
+        }
+
+        var singleOrePaths = config.unifySingleProviderOres()
+            ? NativeOrePlacements.oreBlockPaths() : Set.<String>of();
+        groups.forEach((target, sources) -> {
+            if (customSet.contains(target)) return;
+            String family = MaterialFamilies.family(target);
+            Set<String> owners = family == null ? Set.of() : primaryOwners.getOrDefault(family, Set.of());
+            // Different grades from one provider are not proof that the forms are interchangeable.
+            if (sources.stream().map(Identifier::getNamespace).distinct().count() != sources.size()) return;
+            Identifier destination = target;
+            boolean singleOreOverride = singleOrePaths.contains(target.getPath())
+                && MaterialFamilies.isUnifiableOreFamily(owners, config);
+            boolean shared = singleOreOverride || MaterialFamilies.isShared(owners, config);
+            if (!shared || (!singleOreOverride && target.getPath().endsWith("_ingot") && sources.size() == 1)) {
+                var nativeSources = sources.stream().filter(s -> owners.contains(s.getNamespace())).toList();
+                if (nativeSources.size() == 1) destination = nativeSources.getFirst();
+                else if (sources.size() == 1) destination = sources.getFirst();
+                else return;
+                // Old copies can return to their native owner. The owner's other suppliers keep their originals.
+                if (!managed && !managedForms.contains(target)
+                        && config.unificationMode() != PackConfig.UnificationMode.EXPLICIT_ONLY) {
+                    result.put(target, destination);
+                }
+                return;
+            }
+            for (var preference : config.defaults().supplierPreference()) {
+                if (target.getNamespace().equals(preference.raw()) || target.equals(preference.explicitItemId())) break;
+                var match = sources.stream().filter(s -> preference.isExplicitItem()
+                    ? s.equals(preference.explicitItemId()) : s.getNamespace().equals(preference.namespace())).findFirst();
+                if (match.isPresent()) { destination = match.get(); break; }
+            }
+            if (config.unificationMode() == PackConfig.UnificationMode.EXPLICIT_ONLY) return;
+            if (declared == null && target.equals(destination) && !externalOwner.contains(target)) active.add(target);
+            if (managed || managedForms.contains(target)) return;
+            if (!target.equals(destination)) result.put(target, destination);
+            for (var source : sources)
+                if (!source.equals(destination) && !isProtected(source)) result.put(source, destination);
+        });
+        return new ActiveForms(Map.copyOf(result), Set.copyOf(active));
+    }
+
+    private void scan(SelectionResolver.ResolutionSnapshot resolution, ICondition.@Nullable IContext context) throws IOException {
+        readTags(items, itemTags, context);
+        readTags(blocks, blockTags, context);
+        for (var entry : blockTags.entrySet()) {
+            Identifier key = entry.getKey();
+            if (key.getNamespace().equals(ReSource.ID) && key.getPath().startsWith("ore_replacements/")) {
+                Identifier target = local(key.getPath().substring("ore_replacements/".length()));
+                for (Identifier source : entry.getValue()) {
+                    explicitOres.computeIfAbsent(source, x -> new HashSet<>()).add(target);
+                }
+            }
+        }
+        // A pack may advertise the canonical supplier for a common material tag. If two
+        // packs disagree, no forward substitution is safe.
+        for (var entry : itemTags.entrySet()) {
+            if (entry.getKey().getPath().startsWith("canonical/")) {
+                canonicalTags.computeIfAbsent(entry.getKey().getPath().substring("canonical/".length()),
+                    x -> new HashSet<>()).addAll(entry.getValue());
+            }
+        }
+        if (!resolution.fatalErrors().isEmpty()) {
+            throw new IOException("Cannot resolve pack material policy: " + String.join(", ", resolution.fatalErrors()));
+        }
+        for (var rule : config.selections()) {
+            var outcome = resolution.outcomes().get(rule.ruleKey());
+            Identifier target = rule.defaultResourceUnifiedId();
+            if (target == null) {
+                // A custom form has no generated registry path. Its ReSource candidate must be explicit.
+                target = rule.candidates().get(ReSource.ID);
+                if (target == null && outcome.resolvedTarget() != null
+                        && outcome.resolvedTarget().getNamespace().equals(ReSource.ID)) target = outcome.resolvedTarget();
+            }
+            if (target == null || !target.getNamespace().equals(ReSource.ID) || !items.containsKey(target)) continue;
+            if (rules.put(target, rule) != null) throw new IOException("Multiple pack migration rules claim " + target);
+            selectedSources.put(target, Set.copyOf(outcome.sourceItems()));
+            if (!target.equals(outcome.resolvedTarget())) externalOwner.add(target);
+            if (outcome.resolvedTarget() != null) configuredOwners.put(target, outcome.resolvedTarget());
+            for (Identifier source : outcome.sourceItems()) {
+                // A custom tag together with an explicit rule establishes material identity.
+                // On an ore-family tag, the form still has to match the actual host.
+                if (rule.knownForm() != null && rule.knownForm().isOre() && !explicitOreOrHost(source, target, rule.material())) continue;
+                if (!explicitCandidate(rule, source)
+                        && !matchesForm(source.getPath(), rule.material(), rule.formKey())) continue;
+                add(source, target);
+            }
+        }
+        for (var key : union(itemTags.keySet(), blockTags.keySet())) {
+            if (!key.getNamespace().equals("c")) {
+                collectProcessing(key);
+                continue;
+            }
+            String[] parts = key.getPath().split("/", -1);
+            if (parts.length != 2 || !FORMS.containsKey(parts[0]) || parts[1].isEmpty()) continue;
+            String material = parts[1];
+            String form = FORMS.get(parts[0]);
+            var members = union(itemTags.getOrDefault(key, Set.of()), blockTags.getOrDefault(key, Set.of()));
+            for (Identifier target : members) {
+                if (!target.getNamespace().equals(ReSource.ID)) continue;
+                boolean ore = form.equals("ore");
+                if (ore) {
+                    // The common tag names the family even for explicitly mapped deposits with a special host or yield.
+                    if (!isOreOf(target.getPath(), material)) continue;
+                } else {
+                    if (!canonicalForm(target.getPath(), material, form)) continue;
+                }
+                var owners = canonicalTags.get(key.getPath());
+                if (owners != null) managedForms.add(target);
+                if (owners != null && !ore && (owners.size() != 1 || !owners.contains(target))) {
+                    externalOwner.add(target);
+                    if (owners.size() == 1) preferredOwner.put(target, owners.iterator().next());
+                }
+                for (Identifier source : members) {
+                    if (source.getNamespace().equals(ReSource.ID)) continue;
+                    if (ore ? !explicitOreOrHost(source, target, material)
+                            : !matchesForm(source.getPath(), material, form)
+                              && !(Set.of("ingot", "raw", "gem").contains(form)
+                                   && MaterialFamilies.compatibleTaggedName(source, material))) continue;
+                    add(source, target, true);
+                }
+            }
+        }
+        explicitOres.forEach((source, targets) -> {
+            if (targets.size() != 1) return;
+            Identifier target = targets.iterator().next();
+            for (var entry : blockTags.entrySet()) {
+                String path = entry.getKey().getPath();
+                if (entry.getKey().getNamespace().equals("c") && path.startsWith("ores/") && entry.getValue().contains(target)) {
+                    String material = path.substring("ores/".length());
+                    if (isOreOf(target.getPath(), material) && !explicitOreOrHost(source, target, material)) return;
+                }
+            }
+            add(source, target);
+        });
+    }
+
+    private void collectProcessing(Identifier key) {
+        String[] parts = key.getPath().split("/", -1);
+        if (parts.length != 2 || !PROCESSING.containsKey(parts[0])) return;
+        String material = parts[1];
+        var members = itemTags.getOrDefault(key, Set.of());
+        var targets = members.stream().filter(id -> id.getNamespace().equals(ReSource.ID)
+            && PROCESSING.get(parts[0]).stream().anyMatch(form -> canonicalForm(id.getPath(), material, form))).toList();
+        if (targets.size() != 1) return;
+        if (canonicalTags.containsKey(key.getPath())) managedForms.add(targets.getFirst());
+        String form = switch (parts[0]) {
+            case "clumps" -> "clump";
+            case "small_clumps" -> "small_clump";
+            case "gems" -> "gem";
+            case "clusters" -> "cluster";
+            default -> PROCESSING.get(parts[0]).getFirst();
+        };
+        for (Identifier source : members) {
+            if (source.getNamespace().equals(key.getNamespace()) && matchesForm(source.getPath(), material, form)) {
+                add(source, targets.getFirst(), true);
+            }
+        }
+    }
+
+    private static boolean canonicalForm(String path, String material, String form) {
+        return form.equals("raw") ? path.equals("raw_" + material) : path.equals(material + "_" + form);
+    }
+
+    private static <T> void readTags(Registry<T> registry, Map<Identifier, Set<Identifier>> out,
+                                     ICondition.@Nullable IContext context) {
+        var tags = context != null && context.registries() instanceof HolderLookup.Provider lookups
+            ? lookups.lookupOrThrow(registry.key()).listTags() : registry.getTags();
+        for (HolderSet.Named<T> tag : tags.toList()) {
+            Identifier key = tag.key().location();
+            if (key.getNamespace().equals(ReSource.ID) && key.getPath().startsWith(MaterialTagPolicy.EVIDENCE_PREFIX)) {
+                String path = key.getPath().substring(MaterialTagPolicy.EVIDENCE_PREFIX.length());
+                int split = path.indexOf('/');
+                if (split < 1) continue;
+                var origin = Identifier.tryBuild(path.substring(0, split), path.substring(split + 1));
+                if (origin != null) {
+                    var ids = out.computeIfAbsent(origin, ignored -> new HashSet<>());
+                    Iterable<Holder<T>> values = context == null ? tag : context.getTag(tag.key());
+                    for (var holder : values) {
+                        var id = registry.getKey(holder.value());
+                        if (id.getNamespace().equals(ReSource.ID)) ids.add(id);
+                    }
+                }
+                continue;
+            }
+            // The common material families, host/protection tags, and pack owner declarations
+            // are sufficient. Avoid copying unrelated large registry tags from modpacks.
+            String path = key.getPath();
+            int slash = path.indexOf('/');
+            String category = slash < 0 ? "" : path.substring(0, slash);
+            if (!(key.getNamespace().equals("c") && (FORMS.containsKey(category) || category.equals("ores_in_ground")))
+                    && !PROCESSING.containsKey(category)
+                    && !(key.getNamespace().equals(ReSource.ID)
+                        && (path.startsWith("ore_replacements/") || path.startsWith("ore_sources/")
+                            || path.equals("preserve_native_ores") || path.equals("preserve_native_materials")
+                            || path.equals("retained_forms") || path.equals("active_material_forms")))
+                    && !path.startsWith("canonical/")) continue;
+            var ids = new HashSet<Identifier>();
+            Iterable<Holder<T>> contents = context == null ? tag : context.getTag(tag.key());
+            for (Holder<T> member : contents) ids.add(registry.getKey(member.value()));
+            out.computeIfAbsent(key, ignored -> new HashSet<>()).addAll(ids);
+        }
+    }
+
+    private static boolean explicitCandidate(PackConfig.SelectionRule rule, Identifier id) {
+        return rule.extraItems().contains(id) || rule.candidates().containsValue(id)
+            || rule.supplierPreference().stream().anyMatch(spec -> id.equals(spec.explicitItemId()));
+    }
+
+    private boolean explicitOreOrHost(Identifier source, Identifier target, String material) {
+        // An arbitrary ore alias cannot qualify or redirect a protected original. Only
+        // a real common material tag and independently matching host allow it on removal.
+        var explicit = isProtected(source) ? null : explicitOres.get(source);
+        if (explicit != null && (explicit.size() != 1 || !explicit.contains(target))) return false;
+        String targetHost = oreHost(target.getPath(), material);
+        String sourceHost = oreHost(source.getPath(), material);
+        if (targetHost == null || (sourceHost == null ? explicit == null : !targetHost.equals(sourceHost))) return false;
+        return hostTagsAllow(source, targetHost);
+    }
+
+    private boolean hostTagsAllow(Identifier source, String targetHost) {
+        for (String host : List.of("stone", "deepslate", "netherrack", "end_stone")) {
+            Identifier tag = Identifier.fromNamespaceAndPath("c", "ores_in_ground/" + host);
+            if (!targetHost.equals(host) && (blockTags.getOrDefault(tag, Set.of()).contains(source)
+                    || itemTags.getOrDefault(tag, Set.of()).contains(source))) return false;
+        }
+        return true;
+    }
+
+    private static boolean isOreOf(String name, String material) {
+        return oreHost(name, material) != null;
+    }
+
+    public static String oreHost(String name, String material) {
+        if (name.equals(material + "_ore") || name.equals("ore_" + material)) return "stone";
+        for (String host : List.of("deepslate", "stone", "nether", "netherrack", "end", "end_stone", "moon", "other")) {
+            if (name.equals(host + "_" + material + "_ore") || name.equals(material + "_" + host + "_ore")
+                    || name.equals(host + "_ore_" + material) || name.equals("ore_" + material + "_" + host)
+                    || (host.equals("moon") && name.equals("moon_stone_" + material + "_ore"))) {
+                return switch (host) {
+                    case "nether" -> "netherrack";
+                    case "end" -> "end_stone";
+                    default -> host;
+                };
+            }
+        }
+        return null;
+    }
+
+    public static boolean matchesForm(String name, String material, String form) {
+        if (form.endsWith("ore")) return isOreOf(name, material);
+        if (form.equals("raw_block")) return matchesForm(name, "raw_" + material, "block");
+        if (name.equals(material + "_" + form) || name.equals(form + "_" + material)) return true;
+        return switch (form) {
+            case "raw" -> name.equals(material + "_raw_ore");
+            case "block" -> name.equals(material) || (material.startsWith("raw_")
+                && name.equals(material.substring(4) + "_raw_block"));
+            case "gem" -> name.equals(material) || name.equals(material + "_crystal");
+            case "dust" -> name.equals(material) || name.equals("powdered_" + material);
+            case "plate" -> name.equals(material + "_sheet");
+            case "small_clump" -> name.equals("small_" + material + "_clump");
+            default -> false;
+        };
+    }
+
+    private void add(Identifier source, Identifier target) {
+        add(source, target, false);
+    }
+
+    private void add(Identifier source, Identifier target, boolean verifiedTag) {
+        if (source.getNamespace().equals(ReSource.ID) || !target.getNamespace().equals(ReSource.ID)) return;
+        if (isProtected(source) && !verifiedTag) return;
+        var rule = rules.get(target);
+        if (rule != null && (!selectedSources.get(target).contains(source) || rule.excludeItems().contains(target))) return;
+        if (blockTags.getOrDefault(local("preserve_native_ores"), Set.of()).contains(source)
+                || itemTags.getOrDefault(local("preserve_native_materials"), Set.of()).contains(source)) return;
+        var explicit = explicitOres.get(source);
+        if (!isProtected(source) && explicit != null
+                && (explicit.size() != 1 || !explicit.contains(target))) return;
+        var src = items.get(source);
+        var dst = items.get(target);
+        if (src.isEmpty() || dst.isEmpty()) return;
+        Item a = src.get().value(), b = dst.get().value();
+        if (a instanceof BlockItem || b instanceof BlockItem) {
+            if (!(a instanceof BlockItem ab) || !(b instanceof BlockItem bb)
+                    || !source.equals(blocks.getKey(ab.getBlock())) || !target.equals(blocks.getKey(bb.getBlock()))
+                    || !compatibleBlock(ab.getBlock(), bb.getBlock())) return;
+        }
+        if (!view.checkPrototype(source, target, Set.of()).allowed()) return;
+        claims.computeIfAbsent(source, x -> new HashSet<>()).add(target);
+    }
+
+    private static boolean compatibleBlock(Block source, Block target) {
+        return !(source instanceof EntityBlock) && !(target instanceof EntityBlock)
+            && !source.defaultBlockState().hasBlockEntity() && !target.defaultBlockState().hasBlockEntity()
+            && stateShape(source.defaultBlockState()).equals(stateShape(target.defaultBlockState()));
+    }
+
+    private static Map<String, List<String>> stateShape(BlockState state) {
+        var properties = new TreeMap<String, List<String>>();
+        for (Property<?> property : state.getProperties()) properties.put(property.getName(), values(state, property));
+        return properties;
+    }
+
+    private static <T extends Comparable<T>> List<String> values(BlockState state, Property<T> property) {
+        var names = new ArrayList<String>();
+        names.add(property.getName(state.getValue(property)));
+        property.getPossibleValues().stream().map(property::getName).sorted().forEach(names::add);
+        return names;
+    }
+
+    private WorldMappings finish(WorldMappings history, Set<String> retiring) {
+        Map<Identifier, List<Identifier>> candidates = new HashMap<>();
+        var previous = new HashMap<>(history.items());
+        history.returnItems().forEach((target, source) -> previous.putIfAbsent(source, target));
+        claims.forEach((source, targets) -> {
+            if (targets.size() != 1) return;
+            Identifier target = targets.iterator().next();
+            String old = previous.get(source.toString());
+            // A re-used supplier ID must not reinterpret a saved world as a different element.
+            if (old == null || old.equals(target.toString())) {
+                candidates.computeIfAbsent(target, x -> new ArrayList<>()).add(source);
+            }
+        });
+        var forward = new TreeMap<String, String>();
+        var returnItems = new TreeMap<String, String>();
+        var forwardBlocks = new TreeMap<String, String>();
+        var returnBlocks = new TreeMap<String, String>();
+        var ownerItems = new TreeMap<String,String>();
+        var ownerBlocks = new TreeMap<String,String>();
+        var primary = MaterialFamilies.primaryOwners(null, null);
+        var shared = new HashSet<String>();
+        primary.forEach((family, owners) -> {
+            var remaining = new HashSet<>(owners);
+            remaining.removeAll(retiring);
+            if (MaterialFamilies.isShared(remaining, config)) shared.add(family);
+        });
+        candidates.forEach((target, sources) -> {
+            var rule = rules.get(target);
+            var perProvider = new HashMap<String, List<Identifier>>();
+            sources.forEach(s -> perProvider.computeIfAbsent(s.getNamespace(), x -> new ArrayList<>()).add(s));
+            var viable = new ArrayList<Identifier>();
+            perProvider.forEach((namespace, ids) -> {
+                if (ids.size() == 1) viable.add(ids.getFirst());
+                else if (rule != null && ids.contains(rule.candidates().get(namespace))) {
+                    viable.add(rule.candidates().get(namespace));
+                }
+            });
+            if (viable.isEmpty()) return;
+            String id = target.toString();
+            boolean block = blocks.containsKey(target);
+            List<PackConfig.SupplierSpec> pref = rule != null ? rule.supplierPreference() : config.defaults().supplierPreference();
+            String old = block ? history.returnBlocks().getOrDefault(id, history.returnItems().get(id))
+                               : history.returnItems().get(id);
+            Identifier preferred = configuredOwners.getOrDefault(target, preferredOwner.get(target));
+            viable.sort(Comparator.comparing((Identifier s) -> !s.toString().equals(old))
+                .thenComparing(s -> !s.equals(preferred))
+                .thenComparingInt(s -> rank(pref, s))
+                .thenComparing(this::isProtected).thenComparing(Identifier::toString));
+            String winner = viable.getFirst().toString();
+            returnItems.put(id, winner);
+            if (block) returnBlocks.put(id, winner);
+            var surviving = viable.stream().filter(s -> !retiring.contains(s.getNamespace())
+                && !isProtected(s)).toList();
+            // An ambiguous namespace is never evidence that another mod is the sole supplier.
+            if (perProvider.size() != viable.size()) return;
+            String material = MaterialFamilies.family(target);
+            boolean sharedFamily = material != null && shared.contains(material);
+            // A pack may keep a specific form native even while its parent metal is shared.
+            boolean solePreferred = surviving.size() == 1 && surviving.getFirst().equals(preferred);
+            if ((!sharedFamily || solePreferred) && !surviving.isEmpty()) {
+                var nativeSources = surviving;
+                if (surviving.size() > 1 && material != null) {
+                    var primaryOwners = primary.getOrDefault(material, Set.of());
+                    nativeSources = surviving.stream().filter(s -> primaryOwners.contains(s.getNamespace())).toList();
+                }
+                if (nativeSources.size() == 1) {
+                    String original = nativeSources.getFirst().toString();
+                    ownerItems.put(id, original);
+                    if (block) ownerBlocks.put(id, original);
+                }
+            }
+            if (!sharedFamily || externalOwner.contains(target) || surviving.isEmpty()) return;
+            for (Identifier source : viable) {
+                if (isProtected(source)) continue;
+                forward.put(source.toString(), id);
+                if (block) forwardBlocks.put(source.toString(), id);
+            }
+        });
+        // Only natural placement identifies a four-dust deposit. Existing provider stacks and
+        // blocks keep the ordinary storage mapping. Both forms return to the original supplier.
+        if (WorldMappings.SALT_STORAGE.equals(forwardBlocks.get(WorldMappings.NATIVE_SALT))) {
+            returnItems.put(WorldMappings.SALT_DEPOSIT, WorldMappings.NATIVE_SALT);
+            returnBlocks.put(WorldMappings.SALT_DEPOSIT, WorldMappings.NATIVE_SALT);
+        }
+        return new WorldMappings(forward, forwardBlocks, returnItems, returnBlocks, ownerItems, ownerBlocks);
+    }
+
+    private static int rank(List<PackConfig.SupplierSpec> preferences, Identifier id) {
+        for (int i = 0; i < preferences.size(); i++) {
+            var spec = preferences.get(i);
+            if (spec.isExplicitItem() ? id.equals(spec.explicitItemId()) : id.getNamespace().equals(spec.namespace())) return i;
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    private static Identifier local(String path) {
+        return Identifier.fromNamespaceAndPath(ReSource.ID, path);
+    }
+
+    private static <T> Set<T> union(Collection<T> a, Collection<T> b) {
+        var values = new HashSet<T>(a);
+        values.addAll(b);
+        return values;
+    }
+}

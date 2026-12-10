@@ -1,0 +1,12 @@
+{
+  "type": "resourceunified:add_ore_features",
+  "biomes": "#resourceunified:has_ore/nickel",
+  "features": [
+    "resourceunified:nickel_ore",
+    "resourceunified:nickel_ore_middle",
+    "resourceunified:nickel_ore_scattered_small",
+    "resourceunified:nickel_ore_scattered"
+  ],
+  "material": "nickel",
+  "step": "underground_ores"
+}

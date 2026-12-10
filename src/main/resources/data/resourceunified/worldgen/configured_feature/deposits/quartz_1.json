@@ -1,0 +1,1 @@
+{"type":"minecraft:replace_single_block","config":{"targets":[{"target":{"tag":"minecraft:stone_ore_replaceables","predicate_type":"minecraft:tag_match"},"state":{"Name":"resourceunified:quartz_ore"}},{"target":{"tag":"minecraft:deepslate_ore_replaceables","predicate_type":"minecraft:tag_match"},"state":{"Name":"resourceunified:deepslate_quartz_ore"}}]}}

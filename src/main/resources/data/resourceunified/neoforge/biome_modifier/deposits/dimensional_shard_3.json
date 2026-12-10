@@ -1,0 +1,1 @@
+{"type":"resourceunified:add_ore_features","material":"dimensional_shard","biomes":{"type":"neoforge:and","values":["#resourceunified:has_ore/dimensional_shard","#resourceunified:ore_habitat/dimensional_shard_2"]},"features":"resourceunified:deposits/dimensional_shard_3","step":"underground_ores"}

@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/prudentium_essence_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:prudentium_essence_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

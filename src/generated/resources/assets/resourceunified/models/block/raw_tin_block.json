@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "bottom": "resourceunified:block/raw_tin_block_bottom",
+    "side": "resourceunified:block/raw_tin_block_side",
+    "top": "resourceunified:block/raw_tin_block_top"
+  }
+}

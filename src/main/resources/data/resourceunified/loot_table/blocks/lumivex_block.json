@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/lumivex_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:lumivex_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

@@ -1,0 +1,1 @@
+{"type":"minecraft:disk","config":{"state_provider":{"type":"minecraft:simple_state_provider","state":{"Name":"resourceunified:salt_ore"}},"target":{"blocks":["minecraft:dirt","minecraft:grass_block"],"type":"minecraft:matching_blocks"},"radius":{"min_inclusive":2,"max_inclusive":4,"type":"minecraft:uniform"},"half_height":2}}

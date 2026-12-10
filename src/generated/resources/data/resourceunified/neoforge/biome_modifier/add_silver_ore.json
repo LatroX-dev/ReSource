@@ -1,0 +1,14 @@
+{
+  "type": "resourceunified:add_ore_features",
+  "biomes": "#resourceunified:has_ore/silver",
+  "features": [
+    "resourceunified:silver_ore_small",
+    "resourceunified:silver_ore_large",
+    "resourceunified:silver_ore_stone",
+    "resourceunified:silver_ore_deepslate",
+    "resourceunified:silver_ore_buried",
+    "resourceunified:silver_ore_scattered"
+  ],
+  "material": "silver",
+  "step": "underground_ores"
+}

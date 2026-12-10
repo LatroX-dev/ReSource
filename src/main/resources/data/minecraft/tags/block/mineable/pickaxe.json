@@ -1,0 +1,27 @@
+{
+  "values": [
+    "resourceunified:silver_ore",
+    "resourceunified:deepslate_silver_ore",
+    "resourceunified:tin_ore",
+    "resourceunified:deepslate_tin_ore",
+    "resourceunified:lead_ore",
+    "resourceunified:deepslate_lead_ore",
+    "resourceunified:nickel_ore",
+    "resourceunified:deepslate_nickel_ore",
+    "resourceunified:silver_block",
+    "resourceunified:raw_silver_block",
+    "resourceunified:tin_block",
+    "resourceunified:raw_tin_block",
+    "resourceunified:lead_block",
+    "resourceunified:raw_lead_block",
+    "resourceunified:nickel_block",
+    "resourceunified:raw_nickel_block",
+    "#resourceunified:catalog/mineable/pickaxe",
+    "resourceunified:amethyst_block",
+    "resourceunified:atlantic_gold_block",
+    "resourceunified:charged_ender_block",
+    "resourceunified:charged_redstone_block",
+    "resourceunified:quartz_block",
+    "resourceunified:refined_obsidian_block"
+  ]
+}

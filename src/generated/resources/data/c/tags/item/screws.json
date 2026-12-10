@@ -1,0 +1,10 @@
+{
+  "values": [
+    "#c:screws/aluminum",
+    "#c:screws/copper",
+    "#c:screws/lead",
+    "#c:screws/tin",
+    "#c:screws/silver",
+    "#c:screws/nickel"
+  ]
+}

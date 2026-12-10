@@ -1,0 +1,745 @@
+package dev.latrox.resourceunified;
+
+import com.google.common.collect.MapMaker;
+import dev.latrox.resourceunified.pack.MaterialFamilies;
+import dev.latrox.resourceunified.pack.PackConfig;
+import dev.latrox.resourceunified.pack.PackGameplayHooks;
+import dev.latrox.resourceunified.pack.WorldgenConfig;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Decoder;
+import com.mojang.serialization.DynamicOps;
+import com.mojang.serialization.JsonOps;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
+import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.ReplaceBlockConfiguration;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.placement.PlacementContext;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.conditions.ConditionalOps;
+import net.neoforged.neoforge.common.conditions.ICondition;
+import net.neoforged.fml.config.ModConfigs;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
+
+/** Changes only the output states of the supplying mod's ore placement. */
+public final class NativeOrePlacements {
+    private static final Set<String> VEINS = Set.of("minecraft:ore", "minecraft:scattered_ore",
+        "minecraft:replace_single_block", "mekanism:ore", "mekanism:ore_retrogen");
+    private static final Set<String> DISKS = Set.of("minecraft:disk", "mekanism:disk");
+    private static final Map<String, Set<String>> ORES = readOreFamilies();
+    private static final Set<Identifier> CONFIG_SWITCHES = Set.of(Identifier.parse("mekanism:disableable"),
+        Identifier.parse("occultism:config_enabled"));
+
+    private NativeOrePlacements() {}
+
+    /** Registered ore forms that can preserve a matching material and host from a saved chunk. */
+    public static Set<String> oreBlockPaths() {
+        var result = new HashSet<String>();
+        ORES.values().forEach(result::addAll);
+        result.add("salt_deposit");
+        ReSource.customMaterials().entries().stream().filter(entry -> entry.form().isOre())
+            .forEach(entry -> result.add(entry.path()));
+        return Set.copyOf(result);
+    }
+
+    private static Map<String, Set<String>> readOreFamilies() {
+        var result = new HashMap<String, Set<String>>();
+        try (var reader = new BufferedReader(new InputStreamReader(Objects.requireNonNull(
+                NativeOrePlacements.class.getResourceAsStream("/resourceunified/material_tags.tsv")), StandardCharsets.UTF_8))) {
+            for (String line; (line = reader.readLine()) != null;) {
+                String[] fields = line.split("\t");
+                if (fields[0].equals("block") && fields[1].equals("ores")) {
+                    result.computeIfAbsent(fields[2], k -> new HashSet<>()).add(Identifier.parse(fields[3]).getPath());
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        for (var family : ReSource.ORES) {
+            var forms = result.computeIfAbsent(family.id(), k -> new HashSet<>());
+            forms.add(family.stone().getId().getPath());
+            forms.add(family.deepslate().getId().getPath());
+        }
+        return Map.copyOf(result);
+    }
+
+    private static JsonObject object(JsonElement value) {
+        return value != null && value.isJsonObject() ? value.getAsJsonObject() : null;
+    }
+
+    private static String text(JsonObject obj, String key) {
+        var value = obj == null ? null : obj.get(key);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : "";
+    }
+
+    private static String idText(JsonObject obj, String key) {
+        String value = text(obj, key);
+        return value.isEmpty() || value.indexOf(':') >= 0 ? value : "minecraft:" + value;
+    }
+
+    private static void visitOutputs(JsonObject feature, BiConsumer<JsonObject, JsonObject> visit) {
+        String type = idText(feature, "type");
+        var config = object(feature.get("config"));
+        if (config == null) return;
+        if (VEINS.contains(type) && config.has("targets") && config.get("targets").isJsonArray()) {
+            for (var entry : config.getAsJsonArray("targets")) {
+                var target = object(entry);
+                if (target == null) continue;
+                var state = object(target.get("state"));
+                if (state != null) visit.accept(state, object(target.get("target")));
+            }
+        } else if (DISKS.contains(type)) {
+            var provider = object(config.get("state_provider"));
+            String kind = idText(provider, "type");
+            if (provider != null && (kind.isEmpty() || kind.equals("minecraft:simple_state_provider"))) {
+                var state = object(provider.get("state"));
+                if (state != null) visit.accept(state, null);
+            }
+        }
+    }
+
+    private static String hostPrefix(JsonObject predicate) {
+        return switch (idText(predicate, "predicate_type")) {
+            case "minecraft:tag_match" -> switch (idText(predicate, "tag")) {
+                case "minecraft:stone_ore_replaceables" -> "";
+                case "minecraft:deepslate_ore_replaceables" -> "deepslate_";
+                case "minecraft:base_stone_nether" -> "nether_";
+                case "minecraft:end_stones", "c:end_stones" -> "end_";
+                case "stellaris:moon_stone_ore_replaceables" -> "moon_";
+                default -> null;
+            };
+            case "minecraft:block_match" -> switch (idText(predicate, "block")) {
+                case "minecraft:stone" -> "";
+                case "minecraft:deepslate" -> "deepslate_";
+                case "minecraft:netherrack" -> "nether_";
+                case "minecraft:end_stone" -> "end_";
+                case "stellaris:moon_stone", "stellaris:moon_deepslate" -> "moon_";
+                case "alltheores:ancient_stone" -> "other_";
+                default -> null;
+            };
+            default -> null;
+        };
+    }
+
+    // The registry holds the canonical feature. During natural terrain generation the same
+    // generator runs with its original config so later decorations can read the original ores.
+    public record NativePlacement(ConfiguredFeature<?, ?> source, OreOutputs outputs) {}
+    private record Choice(JsonObject json, JsonObject predicate, BlockState target) {}
+    private record HostChoice(Predicate<BlockState> matches, BlockState target) {}
+
+    public static final class OreOutputs {
+        private final Map<BlockState, BlockState> fixed = new IdentityHashMap<>();
+        private final Map<BlockState, List<HostChoice>> byHost = new IdentityHashMap<>();
+
+        public BlockState target(BlockState source, BlockState oldHost) {
+            var target = fixed.get(source);
+            if (target != null) return target;
+            var choices = byHost.get(source);
+            if (choices == null) return null;
+            for (var choice : choices) {
+                if (choice.matches().test(oldHost)) {
+                    if (target != null && target != choice.target()) return null;
+                    target = choice.target();
+                }
+            }
+            return target == source ? null : target;
+        }
+
+        private boolean isEmpty() {
+            return fixed.isEmpty() && byHost.isEmpty();
+        }
+    }
+
+    private record Ground(String prefix, String oreTag, Predicate<BlockState> matches) {}
+    private static final TagKey<Block> END_STONES = TagKey.create(Registries.BLOCK, Identifier.parse("minecraft:end_stones"));
+    private static final TagKey<Block> COMMON_END_STONES = TagKey.create(Registries.BLOCK, Identifier.parse("c:end_stones"));
+    private static final TagKey<Block> MOON_STONE = TagKey.create(Registries.BLOCK, Identifier.parse("stellaris:moon_stone_ore_replaceables"));
+    private static final Identifier ANCIENT_STONE = Identifier.parse("alltheores:ancient_stone");
+    private static final List<Ground> GROUNDS = List.of(
+        new Ground("", "stone", state -> state.is(BlockTags.STONE_ORE_REPLACEABLES)),
+        new Ground("deepslate_", "deepslate", state -> state.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES)),
+        new Ground("nether_", "netherrack", state -> state.is(BlockTags.BASE_STONE_NETHER)),
+        new Ground("end_", "end_stone", state -> state.is(Blocks.END_STONE) || state.is(END_STONES) || state.is(COMMON_END_STONES)),
+        new Ground("moon_", "moon_stone", state -> state.is(MOON_STONE)),
+        new Ground("other_", "ancient_stone", state -> BuiltInRegistries.BLOCK.getKey(state.getBlock()).equals(ANCIENT_STONE)));
+    private static volatile OreOutputs generic = new OreOutputs();
+
+    /** A custom generator can write its ore directly, with no ore output exposed in its codec. */
+    public static void onServerTags(TagsUpdatedEvent.ServerDataLoad event) {
+        WorldgenConfig.reloadFromConfigDir(FMLPaths.CONFIGDIR.get(), FMLPaths.GAMEDIR.get().resolve("logs"));
+        if (ReSource.packConfig().unificationMode() == PackConfig.UnificationMode.EXPLICIT_ONLY) {
+            generic = new OreOutputs();
+            return;
+        }
+        var lookup = event.getRegistries();
+        Map<Block, Set<String>> materials = new IdentityHashMap<>();
+        Map<Block, Set<String>> explicit = new IdentityHashMap<>();
+        var targets = new HashSet<String>();
+        targets.add("salt_block");
+        ORES.forEach((family, variants) -> {
+            targets.addAll(variants);
+            Identifier tag = Identifier.fromNamespaceAndPath("c", "ores/" + family);
+            taggedBlocks(lookup, tag).forEach(block -> materials.computeIfAbsent(block, k -> new HashSet<>()).add(family));
+            lookup.lookupOrThrow(Registries.ITEM).get(TagKey.create(Registries.ITEM, tag)).stream()
+                .flatMap(HolderSet::stream).map(Holder::value).filter(BlockItem.class::isInstance)
+                .map(item -> ((BlockItem) item).getBlock())
+                .forEach(block -> materials.computeIfAbsent(block, k -> new HashSet<>()).add(family));
+        });
+        for (String target : targets) {
+            var id = Identifier.fromNamespaceAndPath(ReSource.ID, "ore_replacements/" + target);
+            taggedBlocks(lookup, id).forEach(block -> explicit.computeIfAbsent(block, k -> new HashSet<>()).add(target));
+        }
+        var shared = MaterialFamilies.unifiableOreFamilies(lookup, null);
+        var blocks = new HashSet<>(materials.keySet());
+        blocks.addAll(explicit.keySet());
+        var preserve = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(ReSource.ID, "preserve_native_ores"));
+        var result = new OreOutputs();
+        for (Block block : blocks) {
+            String namespace = BuiltInRegistries.BLOCK.getKey(block).getNamespace();
+            var state = block.defaultBlockState();
+            if (PackConfig.isProtectedNamespace(namespace) || namespace.equals(ReSource.ID)
+                    || state.is(preserve) || block instanceof EntityBlock || !state.getProperties().isEmpty()) continue;
+            var pinned = explicit.get(block);
+            if (pinned != null) {
+                if (pinned.size() == 1 && sharedTarget(pinned.iterator().next(), shared)) result.fixed.put(state, targetState(naturalTarget(BuiltInRegistries.BLOCK.getKey(block), pinned.iterator().next())));
+            } else if (materials.get(block).size() == 1) {
+                String family = materials.get(block).iterator().next();
+                var choices = new ArrayList<HostChoice>();
+                var declared = new ArrayList<Ground>();
+                for (var ground : GROUNDS) {
+                    var groundTag = TagKey.create(Registries.BLOCK,
+                        Identifier.fromNamespaceAndPath("c", "ores_in_ground/" + ground.oreTag()));
+                    if (state.is(groundTag)) declared.add(ground);
+                    String target = ground.prefix() + family + "_ore";
+                    if (shared.contains(family) && ORES.get(family).contains(target) && !ORES.get(family).contains(ground.prefix() + "raw_" + family + "_ore")) {
+                        choices.add(new HostChoice(ground.matches(), targetState(target)));
+                    }
+                }
+                // A source block may be used for both hosts. Prefer the actual overwritten rock,
+                // using a uniquely tagged source host only when a custom generator writes into air.
+                if (declared.size() == 1) {
+                    var ground = declared.getFirst();
+                    var fallback = choices.stream().filter(c -> c.matches() == ground.matches()).findFirst();
+                    fallback.ifPresent(c -> choices.add(new HostChoice(
+                        old -> GROUNDS.stream().noneMatch(g -> g.matches().test(old)), c.target())));
+                }
+                if (!choices.isEmpty()) result.byHost.put(state, List.copyOf(choices));
+            }
+        }
+        result.fixed.keySet().forEach(DeferredOreWrites::trackSource);
+        result.byHost.keySet().forEach(DeferredOreWrites::trackSource);
+        generic = result;
+    }
+
+    private static java.util.stream.Stream<Block> taggedBlocks(HolderLookup.Provider lookup, Identifier tag) {
+        return lookup.lookupOrThrow(Registries.BLOCK).get(TagKey.create(Registries.BLOCK, tag)).stream()
+            .flatMap(HolderSet::stream).map(Holder::value);
+    }
+
+    private static String naturalTarget(Identifier source, String target) {
+        // The supplier uses one block ID for a deposit and compacted salt. Generation provides
+        // the context needed to keep four mined salt separate from the nine-unit storage recipe.
+        return source.toString().equals("mekanism:block_salt") && target.equals("salt_block") ? "salt_deposit" : target;
+    }
+
+    private static BlockState targetState(String path) {
+        return BuiltInRegistries.BLOCK.get(Identifier.fromNamespaceAndPath(ReSource.ID, path)).orElseThrow().value().defaultBlockState();
+    }
+
+    public static OreOutputs genericOutputs() {
+        return generic;
+    }
+
+    private static final Map<ConfiguredFeature<?, ?>, NativePlacement> NATIVE = new MapMaker().weakKeys().makeMap();
+    private static final Map<ConfiguredFeature<?, ?>, Set<Identifier>> DECLARED_ORES = new MapMaker().weakKeys().makeMap();
+
+    public static NativePlacement naturalPlacement(ConfiguredFeature<?, ?> feature) {
+        return NATIVE.get(feature);
+    }
+
+    /** Returns the ore block IDs (original and canonical) placed by this feature, cached per instance. */
+    public static Set<Identifier> declaredOres(ConfiguredFeature<?, ?> feature) {
+        Set<Identifier> cached = DECLARED_ORES.get(feature);
+        if (cached != null) return cached;
+        Set<Identifier> found = new HashSet<>();
+        var cfg = feature.config();
+        if (cfg instanceof OreConfiguration oreCfg) {
+            for (var target : oreCfg.targetStates) {
+                found.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()));
+            }
+        } else if (cfg instanceof ReplaceBlockConfiguration replaceCfg) {
+            for (var target : replaceCfg.targetStates) {
+                found.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()));
+            }
+        }
+        Set<Identifier> immutable = found.isEmpty() ? Set.of() : Set.copyOf(found);
+        DECLARED_ORES.put(feature, immutable);
+        return immutable;
+    }
+
+    private static void addNonEmptyBlockId(String raw, Set<Identifier> out) {
+        if (raw == null || raw.isEmpty()) return;
+        Identifier id = Identifier.tryParse(raw);
+        if (id != null) out.add(id);
+    }
+
+    public static <T> Decoder<T> withNativePlacement(Decoder<T> decoder) {
+        return new Decoder<>() {
+            @Override
+            @SuppressWarnings("unchecked") // input was verified to be a JSON object in this decoder
+            public <A> DataResult<Pair<T, A>> decode(DynamicOps<A> ops, A input) {
+                if (!(input instanceof JsonObject json) || !(ops instanceof ConditionalOps<?>))
+                    return decoder.decode(ops, input);
+                String type = idText(json, "type");
+                if ("oritech:uranium_patch".equals(type) || "oritech:resource_node".equals(type)) {
+                    var declared = new HashSet<Identifier>();
+                    var cfg = object(json.get("config"));
+                    if ("oritech:uranium_patch".equals(type) && cfg != null) {
+                        addNonEmptyBlockId(text(cfg, "blockId"), declared);
+                    } else if (cfg != null && cfg.get("boulderOres") instanceof JsonArray pool) {
+                        for (var entry : pool) {
+                            var option = object(entry);
+                            if (option != null && (!option.has("weight") || (option.get("weight").isJsonPrimitive()
+                                    && option.getAsJsonPrimitive("weight").isNumber()
+                                    && option.get("weight").getAsInt() > 0))) {
+                                String rawBlock = text(option, "block");
+                                if (!rawBlock.equals("minecraft:deepslate") && !rawBlock.equals("minecraft:stone")) {
+                                    addNonEmptyBlockId(rawBlock, declared);
+                                }
+                            }
+                        }
+                    }
+                    return decoder.decode(ops, input).map(decoded -> {
+                        if (!declared.isEmpty()) {
+                            DECLARED_ORES.put((ConfiguredFeature<?, ?>) decoded.getFirst(), Set.copyOf(declared));
+                        }
+                        return decoded;
+                    });
+                }
+                if (!VEINS.contains(type) && !DISKS.contains(type)) return decoder.decode(ops, input);
+                var declared = new HashSet<Identifier>();
+                visitOutputs(json, (state, predicate) -> addNonEmptyBlockId(text(state, "Name"), declared));
+                var canonical = json.deepCopy();
+                var context = ConditionalOps.retrieveContext().codec().parse(ops, ops.emptyMap()).getOrThrow();
+                var outputs = remap(canonical, context);
+                if (outputs.isEmpty()) {
+                    return decoder.decode(ops, input).map(decoded -> {
+                        if (!declared.isEmpty()) {
+                            DECLARED_ORES.put((ConfiguredFeature<?, ?>) decoded.getFirst(), Set.copyOf(declared));
+                        }
+                        return decoded;
+                    });
+                }
+                visitOutputs(canonical, (state, predicate) -> addNonEmptyBlockId(text(state, "Name"), declared));
+                Set<Identifier> allDeclared = Set.copyOf(declared);
+                return decoder.decode(ops, input).flatMap(source ->
+                    decoder.decode(ops, (A) canonical).map(target -> {
+                        var targetFeature = (ConfiguredFeature<?, ?>) target.getFirst();
+                        NATIVE.put(targetFeature,
+                            new NativePlacement((ConfiguredFeature<?, ?>) source.getFirst(), outputs));
+                        if (!allDeclared.isEmpty()) {
+                            DECLARED_ORES.put(targetFeature, allDeclared);
+                        }
+                        return target;
+                    }));
+            }
+        };
+    }
+
+    // Each resource load creates its own conditional context; its pending tags may differ from
+    // the previously bound registries. Weak keys release the snapshot after that load.
+    private static final Map<ICondition.IContext, Set<String>> SHARED_FAMILIES =
+        Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static boolean sharedTarget(String target, Set<String> families) {
+        String family = MaterialFamilies.family(Identifier.fromNamespaceAndPath(ReSource.ID, target));
+        return family != null && families.contains(family);
+    }
+
+    private static OreOutputs remap(JsonObject feature, ICondition.IContext context) {
+        if (ReSource.packConfig().unificationMode() == PackConfig.UnificationMode.EXPLICIT_ONLY) {
+            return new OreOutputs();
+        }
+        var choices = new IdentityHashMap<BlockState, List<Choice>>();
+        visitOutputs(feature, (state, predicate) -> {
+            Identifier id = Identifier.tryParse(text(state, "Name"));
+            if (id == null || state.size() != 1 || id.getNamespace().equals(ReSource.ID)
+                    || PackConfig.isProtectedNamespace(id.getNamespace())) return;
+            var block = BuiltInRegistries.BLOCK.get(id).orElse(null);
+            if (block == null || block.value() instanceof EntityBlock
+                    || !block.value().getStateDefinition().getProperties().isEmpty()) return;
+            var source = block.value().defaultBlockState();
+            String target = replacement(context, block, hostPrefix(predicate));
+            if (target != null) {
+                var shared = SHARED_FAMILIES.computeIfAbsent(context, ctx -> MaterialFamilies.unifiableOreFamilies(
+                    ctx.registries() instanceof HolderLookup.Provider lookups ? lookups : null, ctx));
+                if (!sharedTarget(target, shared)) target = null;
+            }
+            var to = target == null ? source : BuiltInRegistries.BLOCK
+                .get(Identifier.fromNamespaceAndPath(ReSource.ID, target)).orElseThrow().value().defaultBlockState();
+            choices.computeIfAbsent(source, ignored -> new ArrayList<>()).add(new Choice(state, predicate, to));
+        });
+        var outputs = new OreOutputs();
+        choices.forEach((source, group) -> {
+            var first = group.getFirst().target();
+            if (group.stream().allMatch(choice -> choice.target() == first)) {
+                if (first == source) return;
+                outputs.fixed.put(source, first);
+            } else {
+                // Some mods write one source block for multiple hosts. Remember the original host
+                // of a successful write without evaluating a provider's randomized rule a second time.
+                var hosts = new ArrayList<HostChoice>();
+                for (var choice : group) {
+                    var test = hostTest(choice.predicate());
+                    if (test == null) return;
+                    hosts.add(new HostChoice(test, choice.target()));
+                }
+                outputs.byHost.put(source, List.copyOf(hosts));
+            }
+            DeferredOreWrites.trackSource(source);
+            for (var choice : group) {
+                if (choice.target() != source) choice.json().addProperty("Name",
+                    BuiltInRegistries.BLOCK.getKey(choice.target().getBlock()).toString());
+            }
+        });
+        return outputs;
+    }
+
+    private static Predicate<BlockState> hostTest(JsonObject predicate) {
+        return switch (idText(predicate, "predicate_type")) {
+            case "minecraft:tag_match" -> {
+                var tag = TagKey.create(Registries.BLOCK, Identifier.parse(idText(predicate, "tag")));
+                yield state -> state.is(tag);
+            }
+            case "minecraft:block_match" -> {
+                var block = BuiltInRegistries.BLOCK.get(Identifier.parse(idText(predicate, "block")));
+                yield block.isEmpty() ? null : state -> state.is(block.get());
+            }
+            default -> null;
+        };
+    }
+
+    private static boolean tagged(ICondition.IContext context, Holder<Block> block, String namespace, String path) {
+        return context.getTag(TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(namespace, path))).contains(block);
+    }
+
+    private static String replacement(ICondition.IContext context, Holder<Block> source, String prefix) {
+        if (tagged(context, source, ReSource.ID, "preserve_native_ores")) return null;
+        String explicit = null;
+        String inferred = null;
+        boolean ambiguous = false;
+        if (tagged(context, source, ReSource.ID, "ore_replacements/salt_block")) explicit = "salt_block";
+        for (var family : ORES.entrySet()) {
+            for (String target : family.getValue()) {
+                if (tagged(context, source, ReSource.ID, "ore_replacements/" + target)) {
+                    if (explicit != null) return null;
+                    explicit = target;
+                }
+            }
+            if (prefix == null) continue;
+            String material = family.getKey();
+            var common = Identifier.fromNamespaceAndPath("c", "ores/" + material);
+            boolean inTag = context.getTag(TagKey.create(Registries.BLOCK, common)).contains(source)
+                || context.getTag(TagKey.create(Registries.ITEM, common)).stream()
+                    .anyMatch(item -> item.value() instanceof BlockItem bi && bi.getBlock() == source.value());
+            if (!inTag) continue;
+            String target = prefix + material + "_ore";
+            if (inferred != null || !family.getValue().contains(target) || family.getValue().contains(prefix + "raw_" + material + "_ore")) {
+                ambiguous = true;
+            }
+            inferred = target;
+        }
+        if (explicit != null) return naturalTarget(BuiltInRegistries.BLOCK.getKey(source.value()), explicit);
+        return ambiguous ? null : inferred;
+    }
+
+    /** Possible ore blocks and mining drops in this server's active dimensions and data packs. */
+    public static Set<Identifier> collectNaturalItems(MinecraftServer server) {
+        var outputs = new HashSet<Identifier>();
+        var features = Collections.newSetFromMap(new IdentityHashMap<ConfiguredFeature<?, ?>, Boolean>());
+        var ops = server.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        var wgConfig = WorldgenConfig.active();
+        for (var level : server.getAllLevels()) {
+            var placements = Collections.newSetFromMap(new IdentityHashMap<PlacedFeature, Boolean>());
+            Identifier dimId = level.dimension().identifier();
+            for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
+                for (var group : biome.value().getGenerationSettings().features()) {
+                    for (var placement : group) {
+                        var placed = placement.value();
+                        if (placements.add(placed) && enabled(level, placed)) {
+                            placed.getFeatures().forEach(holder -> {
+                                var feature = holder.value();
+                                if (!wgConfig.isEmpty()) {
+                                    var setting = wgConfig.resolveLive(declaredOres(feature), dimId);
+                                    if (!setting.enabled() || setting.countMultiplier() <= 0.0) return;
+                                }
+                                features.add(feature);
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for (var feature : features) {
+            String type = BuiltInRegistries.FEATURE.getKey(feature.feature()).toString();
+            if (!VEINS.contains(type) && !DISKS.contains(type)
+                    && !type.equals("oritech:uranium_patch") && !type.equals("oritech:resource_node")) continue;
+            ConfiguredFeature.DIRECT_CODEC.encodeStart(ops, feature).result().ifPresent(json -> {
+                var config = object(json.getAsJsonObject().get("config"));
+                if (type.equals("oritech:uranium_patch") && config != null) {
+                    addDeclaredOre(text(config, "blockId"), outputs);
+                    return;
+                }
+                if (type.equals("oritech:resource_node") && config != null) {
+                    if (oritechSurfaceBouldersEnabled() && config.get("boulderOres") instanceof JsonArray pool) {
+                        for (var entry : pool) {
+                            var option = object(entry);
+                            if (option != null && (!option.has("weight") || (option.get("weight").isJsonPrimitive()
+                                    && option.getAsJsonPrimitive("weight").isNumber() && option.get("weight").getAsInt() > 0))) {
+                                addDeclaredOre(text(option, "block"), outputs);
+                            }
+                        }
+                    }
+                    return;
+                }
+                visitOutputs(json.getAsJsonObject(), (state, host) -> {
+                    var id = Identifier.tryParse(text(state, "Name"));
+                    if (id != null && id.getNamespace().equals(ReSource.ID)) outputs.add(id);
+                });
+            });
+        }
+        Set<Identifier> withDrops = NativeMiningDrops.includeDrops(server, outputs);
+        var replacements = PackGameplayHooks.clientReplacements();
+        if (replacements.isEmpty()) return withDrops;
+        var filtered = new HashSet<Identifier>(withDrops.size());
+        for (Identifier id : withDrops) {
+            Identifier mapped = replacements.get(id);
+            if (mapped == null || mapped.equals(id)) {
+                filtered.add(id);
+            }
+        }
+        return Set.copyOf(filtered);
+    }
+
+    /** Compact live ore-generation summary for standalone viewer pages (empty when externally managed). */
+    public record OreGenEntry(
+        Identifier oreBlock,
+        Identifier dropItem,
+        Identifier dimension,
+        int minY,
+        int maxY,
+        String distribution,
+        String summary
+    ) {}
+
+    private static final TagKey<net.minecraft.world.item.Item> EXTERNALLY_MANAGED = TagKey.create(
+        Registries.ITEM, Identifier.fromNamespaceAndPath(ReSource.ID, "externally_managed_materials"));
+
+    public static List<OreGenEntry> collectWorldgenEntries(MinecraftServer server) {
+        if (BuiltInRegistries.ITEM.get(EXTERNALLY_MANAGED).isPresent()) {
+            return List.of();
+        }
+        record OreDimKey(Identifier ore, Identifier dimension) {}
+        final class Accumulator {
+            int minY = Integer.MAX_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            int veins = 0;
+            double multiplier = 1.0;
+            boolean multiplierModified = false;
+            final Set<String> shapes = new java.util.TreeSet<>();
+        }
+        var byOreDim = new java.util.HashMap<OreDimKey, Accumulator>();
+        var ops = server.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        var wgConfig = WorldgenConfig.active();
+        for (var level : server.getAllLevels()) {
+            Identifier dimId = level.dimension().identifier();
+            int worldMinY = level.getMinY();
+            int worldMaxY = level.getMaxY();
+            var seenPlacements = Collections.newSetFromMap(new IdentityHashMap<PlacedFeature, Boolean>());
+            for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
+                for (var group : biome.value().getGenerationSettings().features()) {
+                    for (var placement : group) {
+                        var placed = placement.value();
+                        if (!seenPlacements.add(placed) || !enabled(level, placed)) continue;
+                        var placedOres = new java.util.HashMap<Identifier, WorldgenConfig.EffectiveSetting>();
+                        placed.getFeatures().forEach(holder -> {
+                            var feature = holder.value();
+                            String type = BuiltInRegistries.FEATURE.getKey(feature.feature()).toString();
+                            if (!VEINS.contains(type) && !DISKS.contains(type)) return;
+                            WorldgenConfig.EffectiveSetting wg = wgConfig.isEmpty()
+                                ? WorldgenConfig.EffectiveSetting.UNCHANGED
+                                : wgConfig.resolveLive(declaredOres(feature), dimId);
+                            if (!wg.enabled() || wg.countMultiplier() <= 0.0) return;
+                            ConfiguredFeature.DIRECT_CODEC.encodeStart(ops, feature).result().ifPresent(json ->
+                                visitOutputs(json.getAsJsonObject(), (state, host) -> {
+                                    var id = Identifier.tryParse(text(state, "Name"));
+                                    if (id != null && id.getNamespace().equals(ReSource.ID)) placedOres.put(id, wg);
+                                }));
+                        });
+                        if (placedOres.isEmpty()) continue;
+
+                        int baseMinY = worldMinY;
+                        int baseMaxY = worldMaxY;
+                        String baseShape = "uniform";
+                        var placementJson = PlacedFeature.DIRECT_CODEC.encodeStart(ops, placed).result();
+                        if (placementJson.isPresent() && placementJson.get().isJsonObject()
+                                && placementJson.get().getAsJsonObject().get("placement") instanceof JsonArray mods) {
+                            for (var modEl : mods) {
+                                var mod = object(modEl);
+                                if (mod == null) continue;
+                                String modType = idText(mod, "type");
+                                if (modType.equals("minecraft:height_range")) {
+                                    var height = object(mod.get("height"));
+                                    if (height != null) {
+                                        String hType = idText(height, "type");
+                                        baseShape = switch (hType) {
+                                            case "minecraft:trapezoid" -> "trapezoid";
+                                            case "minecraft:biased_to_bottom", "minecraft:very_biased_to_bottom" -> "biased";
+                                            default -> "uniform";
+                                        };
+                                        Integer lo = parseVerticalAnchor(height.get("min_inclusive"), worldMinY, worldMaxY);
+                                        Integer hi = parseVerticalAnchor(height.get("max_inclusive"), worldMinY, worldMaxY);
+                                        if (lo != null) baseMinY = lo;
+                                        if (hi != null) baseMaxY = hi;
+                                    }
+                                } else if (modType.equals("minecraft:heightmap")) {
+                                    baseShape = "surface";
+                                }
+                            }
+                        }
+                        if (baseMinY > baseMaxY) { int t = baseMinY; baseMinY = baseMaxY; baseMaxY = t; }
+                        for (var oreEntry : placedOres.entrySet()) {
+                            Identifier ore = oreEntry.getKey();
+                            WorldgenConfig.EffectiveSetting wg = oreEntry.getValue();
+                            int minY = baseMinY;
+                            int maxY = baseMaxY;
+                            String shape = baseShape;
+                            if (wg.minY() != null && wg.maxY() != null) {
+                                minY = Math.max(worldMinY, wg.minY());
+                                maxY = Math.min(worldMaxY, wg.maxY());
+                                shape = "uniform";
+                            } else {
+                                if (wg.minY() != null) minY = Math.max(minY, wg.minY());
+                                if (wg.maxY() != null) maxY = Math.min(maxY, wg.maxY());
+                            }
+                            if (minY > maxY) continue;
+                            var acc = byOreDim.computeIfAbsent(new OreDimKey(ore, dimId), k -> new Accumulator());
+                            acc.minY = Math.min(acc.minY, minY);
+                            acc.maxY = Math.max(acc.maxY, maxY);
+                            acc.veins++;
+                            acc.shapes.add(shape);
+                            if (Math.abs(wg.countMultiplier() - 1.0) > 1e-9) {
+                                acc.multiplier = wg.countMultiplier();
+                                acc.multiplierModified = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (byOreDim.isEmpty()) return List.of();
+        var replacements = PackGameplayHooks.clientReplacements();
+        var dropCache = new HashMap<Identifier, Identifier>();
+        var entries = new ArrayList<OreGenEntry>(byOreDim.size());
+        for (var e : byOreDim.entrySet()) {
+            Identifier ore = e.getKey().ore();
+            Identifier drop = dropCache.computeIfAbsent(ore, id -> {
+                var drops = NativeMiningDrops.includeDrops(server, Set.of(id));
+                Identifier raw = drops.stream().filter(d -> !d.equals(id)).sorted().findFirst().orElse(id);
+                return replacements.getOrDefault(raw, raw);
+            });
+            Accumulator acc = e.getValue();
+            String dist = String.join("/", acc.shapes);
+            String multSuffix = acc.multiplierModified
+                ? String.format(java.util.Locale.ROOT, " · x%.2f", acc.multiplier).replaceAll("\\.?0+$", "")
+                : "";
+            String summary = acc.veins + (acc.veins == 1 ? " feature" : " features")
+                + " · Y " + acc.minY + ".." + acc.maxY + multSuffix;
+            entries.add(new OreGenEntry(ore, drop, e.getKey().dimension(), acc.minY, acc.maxY, dist, summary));
+        }
+        entries.sort(java.util.Comparator.comparing((OreGenEntry o) -> o.oreBlock().toString())
+            .thenComparing(o -> o.dimension().toString()));
+        return List.copyOf(entries);
+    }
+
+    private static Integer parseVerticalAnchor(JsonElement el, int worldMinY, int worldMaxY) {
+        var obj = object(el);
+        if (obj == null) return null;
+        if (obj.has("absolute") && obj.get("absolute").isJsonPrimitive()) return obj.get("absolute").getAsInt();
+        if (obj.has("above_bottom") && obj.get("above_bottom").isJsonPrimitive()) return worldMinY + obj.get("above_bottom").getAsInt();
+        if (obj.has("below_top") && obj.get("below_top").isJsonPrimitive()) return worldMaxY - obj.get("below_top").getAsInt();
+        return null;
+    }
+
+    private static boolean oritechSurfaceBouldersEnabled() {
+        for (var config : ModConfigs.getModConfigs("oritech")) {
+            if (config.getSpec() instanceof ModConfigSpec spec && spec.isLoaded()
+                    && spec.getValues().get("worldGeneration.easyFindFeatures") instanceof ModConfigSpec.BooleanValue flag) {
+                return flag.get();
+            }
+        }
+        return false;
+    }
+
+    private static void addDeclaredOre(String name, Set<Identifier> outputs) {
+        var id = Identifier.tryParse(name);
+        if (id == null) return;
+        if (id.getNamespace().equals(ReSource.ID)) {
+            if (ORES.values().stream().anyMatch(variants -> variants.contains(id.getPath()))) outputs.add(id);
+        } else {
+            BuiltInRegistries.BLOCK.get(id).ifPresent(block -> {
+                var target = generic.target(block.value().defaultBlockState(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                if (target != null) outputs.add(BuiltInRegistries.BLOCK.getKey(target.getBlock()));
+            });
+        }
+    }
+
+    private static boolean enabled(ServerLevel level, PlacedFeature placement) {
+        for (var modifier : placement.placement()) {
+            // These filters only read config switches. Sampling rarity or location filters would hide real deposits.
+            if (CONFIG_SWITCHES.contains(BuiltInRegistries.PLACEMENT_MODIFIER_TYPE.getKey(modifier.type()))) {
+                var context = new PlacementContext(level, level.getChunkSource().getGenerator(), Optional.of(placement));
+                if (modifier.getPositions(context, RandomSource.create(0), BlockPos.ZERO).findAny().isEmpty()) return false;
+            }
+        }
+        return true;
+    }
+}

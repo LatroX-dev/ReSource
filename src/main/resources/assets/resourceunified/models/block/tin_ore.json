@@ -1,0 +1,10 @@
+{
+  "parent": "resourceunified:block/layered_ore",
+  "textures": {
+    "host_side": "minecraft:block/stone",
+    "host_end": "minecraft:block/stone",
+    "ore_y": "resourceunified:block/tin_ore_1",
+    "ore_z": "resourceunified:block/tin_ore_2",
+    "ore_x": "resourceunified:block/tin_ore_3"
+  }
+}

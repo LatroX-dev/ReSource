@@ -1,0 +1,16 @@
+{
+  "pack": {
+    "description": "ReSource resources",
+    "min_format": [84, 0],
+    "max_format": [101, 1]
+  },
+  "overlays": {
+    "entries": [
+      {
+        "directory": "material_forms",
+        "min_format": [101, 1],
+        "max_format": [101, 1]
+      }
+    ]
+  }
+}

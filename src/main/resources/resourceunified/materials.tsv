@@ -1,0 +1,922 @@
+adamant_block	BLOCK	Block of Adamant	
+adamant_dust	ITEM	Adamant Dust	
+advanced_alloy_block	BLOCK	Block of Advanced Alloy	
+advanced_alloy_ingot	ITEM	Advanced Alloy Ingot	
+advanced_alloy_plate	ITEM	Advanced Alloy Plate	
+allthemodium_block	BLOCK	Block of Allthemodium	
+aluminum_arcane_cluster	ITEM	Aluminum Arcane Cluster	
+aluminum_block	BLOCK	Block of Aluminum	
+aluminum_concentrate	ITEM	Aluminum Concentrate	
+aluminum_crushed_ore	ITEM	Crushed Aluminum Ore	
+aluminum_dust	ITEM	Aluminum Dust	
+aluminum_gear	ITEM	Aluminum Gear	
+aluminum_ingot	ITEM	Aluminum Ingot	
+aluminum_nugget	ITEM	Aluminum Nugget	
+aluminum_ore	ORE	Aluminum Ore	
+aluminum_ore_chunk	ITEM	Aluminum Ore Chunk	
+aluminum_plate	ITEM	Aluminum Plate	
+aluminum_processing_clump	ITEM	Aluminum Processing Clump	
+aluminum_processing_gem	ITEM	Aluminum Processing Gem	
+aluminum_rod	ITEM	Aluminum Rod	
+aluminum_screw	ITEM	Aluminum Screw	
+aluminum_small_processing_clump	ITEM	Aluminum Small Processing Clump	
+aluminum_tiny_dust	ITEM	Tiny Pile of Aluminum Dust	
+aluminum_washed_ore	ITEM	Washed Aluminum Ore	
+aluminum_wire	ITEM	Aluminum Wire	
+amber_block	BLOCK	Block of Amber	
+amber_dust	ITEM	Amber Dust	
+amber_gem	ITEM	Amber Gem	
+amethyst_block	BLOCK	Compressed Amethyst	
+amethyst_bronze_block	BLOCK	Block of Amethyst Bronze	
+amethyst_dust	ITEM	Amethyst Dust	
+antimatter_pellet	ITEM	Antimatter Pellet	
+aquarine_copper_block	BLOCK	Block of Aquarine Copper	
+aquarine_copper_ingot	ITEM	Aquarine Copper Ingot	
+aquarine_copper_nugget	ITEM	Aquarine Copper Nugget	
+aquarine_steel_block	BLOCK	Block of Aquarine Steel	
+aquarine_steel_ingot	ITEM	Aquarine Steel Ingot	
+arcane_crystal_block	BLOCK	Block of Arcane Crystal	
+arcane_crystal_dust	ITEM	Arcane Crystal Dust	
+arcane_crystal_tiny_dust	ITEM	Tiny Pile of Arcane Crystal Dust	
+ash_block	BLOCK	Block of Ash	
+asterite_block	BLOCK	Block of Asterite	
+asterite_ore_chunk	ITEM	Asterite Ore Chunk	
+atlantic_gold_block	BLOCK	Block of Atlantic Gold	
+atlantic_gold_ingot	ITEM	Atlantic Gold Ingot	
+atlantic_gold_nugget	ITEM	Atlantic Gold Nugget	
+aureate_block	BLOCK	Block of Aureate	
+aureate_ingot	ITEM	Aureate Ingot	
+awakened_supremium_block	BLOCK	Block of Awakened Supremium	
+awakened_supremium_essence_block	BLOCK	Awakened Supremium Essence Block	
+awakened_supremium_gem	ITEM	Awakened Supremium Gem	
+awakened_supremium_gem_block	BLOCK	Awakened Supremium Gem Block	
+awakened_supremium_ingot	ITEM	Awakened Supremium Ingot	
+awakened_supremium_nugget	ITEM	Awakened Supremium Nugget	
+azurite_block	BLOCK	Block of Azurite	
+azurite_ingot	ITEM	Azurite Ingot	
+beryllium_block	BLOCK	Block of Beryllium	
+bio_block	BLOCK	Block of Bio	
+bio_fuel	ITEM	Bio Fuel	
+biosteel_block	BLOCK	Block of Biosteel	
+biosteel_dust	ITEM	Biosteel Dust	
+bismuth_block	BLOCK	Block of Bismuth	
+black_quartz_block	BLOCK	Block of Black Quartz	
+black_quartz_dust	ITEM	Black Quartz Dust	
+blackstone_block	BLOCK	Block of Blackstone	
+blackstone_dust	ITEM	Blackstone Dust	
+blaze_block	BLOCK	Block of Blaze	
+blaze_rod_block	BLOCK	Blaze Rod Block	
+blazegold_block	BLOCK	Block of Blazegold	
+blazegold_concentrate	ITEM	Blazegold Concentrate	
+blazegold_crushed_ore	ITEM	Crushed Blazegold Ore	
+blazegold_washed_ore	ITEM	Washed Blazegold Ore	
+blue_ice_block	BLOCK	Block of Blue Ice	
+blue_ice_dust	ITEM	Blue Ice Dust	
+blutonium_block	BLOCK	Block of Blutonium	
+boron_arcane_cluster	ITEM	Boron Arcane Cluster	
+boron_block	BLOCK	Block of Boron	
+boron_clump	ITEM	Boron Clump	
+boron_concentrate	ITEM	Boron Concentrate	
+boron_crushed_ore	ITEM	Crushed Boron Ore	
+boron_crystal	ITEM	Boron Crystal	
+boron_dirty_dust	ITEM	Boron Dirty Dust	
+boron_dust	ITEM	Boron Dust	
+boron_ingot	ITEM	Boron Ingot	
+boron_nugget	ITEM	Boron Nugget	
+boron_ore	ORE	Boron Ore	
+boron_ore_chunk	ITEM	Boron Ore Chunk	
+boron_processing_clump	ITEM	Boron Processing Clump	
+boron_processing_gem	ITEM	Boron Processing Gem	
+boron_shard	ITEM	Boron Shard	
+boron_small_processing_clump	ITEM	Boron Small Processing Clump	
+boron_tiny_dust	ITEM	Tiny Pile of Boron Dust	
+boron_washed_ore	ITEM	Washed Boron Ore	
+brass_block	BLOCK	Block of Brass	
+brass_dust	ITEM	Brass Dust	
+brass_gear	ITEM	Brass Gear	
+brass_ingot	ITEM	Brass Ingot	
+brass_nugget	ITEM	Brass Nugget	
+brass_plate	ITEM	Brass Plate	
+brass_rod	ITEM	Brass Rod	
+bronze_block	BLOCK	Block of Bronze	
+bronze_dust	ITEM	Bronze Dust	
+bronze_gear	ITEM	Bronze Gear	
+bronze_nugget	ITEM	Bronze Nugget	
+bronze_ore_hammer	HAMMER	Bronze Ore Hammer	128
+bronze_plate	ITEM	Bronze Plate	
+bronze_rod	ITEM	Bronze Rod	
+bronze_wire	ITEM	Bronze Wire	
+calcite_block	BLOCK	Block of Calcite	
+calcite_dust	ITEM	Calcite Dust	
+californium_crystal	ITEM	Californium Crystal	
+calorite_block	BLOCK	Block of Calorite	
+carbon_block	BLOCK	Block of Carbon	
+carbon_dust	ITEM	Carbon Dust	
+carbon_enriched	ITEM	Enriched Carbon	
+carbon_plate	ITEM	Carbon Plate	
+cast_iron_block	BLOCK	Block of Cast Iron	
+cast_iron_ingot	ITEM	Cast Iron Ingot	
+cast_iron_nugget	ITEM	Cast Iron Nugget	
+cast_iron_rod	ITEM	Cast Iron Rod	
+celestigem_block	BLOCK	Block of Celestigem	
+certus_quartz_block	BLOCK	Block of Certus Quartz	
+certus_quartz_dust	ITEM	Certus Quartz Dust	
+charcoal_block	BLOCK	Block of Charcoal	
+charcoal_dust	ITEM	Charcoal Dust	
+charged_ender_block	BLOCK	Block of Charged Ender	
+charged_ender_ingot	ITEM	Charged Ender Ingot	
+charged_hexsteel_block	BLOCK	Block of Charged Hexsteel	
+charged_hexsteel_ingot	ITEM	Charged Hexsteel Ingot	
+charged_redstone_block	BLOCK	Block of Charged Redstone	
+charged_redstone_gem	ITEM	Charged Redstone Gem	
+chem_steel_block	BLOCK	Block of Chem Steel	
+chem_steel_ingot	ITEM	Chem Steel Ingot	
+chromium_arcane_cluster	ITEM	Chromium Arcane Cluster	
+chromium_block	BLOCK	Block of Chromium	
+chromium_clump	ITEM	Chromium Clump	
+chromium_concentrate	ITEM	Chromium Concentrate	
+chromium_crushed_ore	ITEM	Crushed Chromium Ore	
+chromium_crystal	ITEM	Chromium Crystal	
+chromium_dirty_dust	ITEM	Chromium Dirty Dust	
+chromium_dust	ITEM	Chromium Dust	
+chromium_ingot	ITEM	Chromium Ingot	
+chromium_nugget	ITEM	Chromium Nugget	
+chromium_ore	ORE	Chromium Ore	
+chromium_processing_clump	ITEM	Chromium Processing Clump	
+chromium_processing_gem	ITEM	Chromium Processing Gem	
+chromium_shard	ITEM	Chromium Shard	
+chromium_small_processing_clump	ITEM	Chromium Small Processing Clump	
+chromium_tiny_dust	ITEM	Tiny Pile of Chromium Dust	
+chromium_washed_ore	ITEM	Washed Chromium Ore	
+cinnabar_arcane_cluster	ITEM	Cinnabar Arcane Cluster	
+cinnabar_block	BLOCK	Block of Cinnabar	
+cinnabar_dust	ITEM	Cinnabar Dust	
+cinnabar_gem	ITEM	Cinnabar Gem	
+cinnabar_ore	ORE	Cinnabar Ore	
+coal_coke_block	BLOCK	Block of Coal Coke	
+coal_dust	ITEM	Coal Dust	
+conductive_alloy_block	BLOCK	Block of Conductive Alloy	
+conductive_alloy_ingot	ITEM	Conductive Alloy Ingot	
+conductive_alloy_nugget	ITEM	Conductive Alloy Nugget	
+constantan_block	BLOCK	Block of Constantan	
+constantan_dust	ITEM	Constantan Dust	
+constantan_gear	ITEM	Constantan Gear	
+constantan_nugget	ITEM	Constantan Nugget	
+constantan_plate	ITEM	Constantan Plate	
+constantan_rod	ITEM	Constantan Rod	
+constantan_wire	ITEM	Constantan Wire	
+copper_arcane_cluster	ITEM	Copper Arcane Cluster	
+copper_clump	ITEM	Copper Clump	
+copper_concentrate	ITEM	Copper Concentrate	
+copper_crushed_ore	ITEM	Crushed Copper Ore	
+copper_crystal	ITEM	Copper Crystal	
+copper_dirty_dust	ITEM	Copper Dirty Dust	
+copper_dust	ITEM	Copper Dust	
+copper_gear	ITEM	Copper Gear	
+copper_ore_chunk	ITEM	Copper Ore Chunk	
+copper_ore_hammer	HAMMER	Copper Ore Hammer	64
+copper_plate	ITEM	Copper Plate	
+copper_processing_clump	ITEM	Copper Processing Clump	
+copper_processing_gem	ITEM	Copper Processing Gem	
+copper_rod	ITEM	Copper Rod	
+copper_screw	ITEM	Copper Screw	
+copper_shard	ITEM	Copper Shard	
+copper_small_dust	ITEM	Small Pile of Copper Dust	
+copper_small_processing_clump	ITEM	Copper Small Processing Clump	
+copper_washed_ore	ITEM	Washed Copper Ore	
+copper_wire	ITEM	Copper Wire	
+corrupted_arcane_crystal_block	BLOCK	Block of Corrupted Arcane Crystal	
+corrupti_block	BLOCK	Block of Corrupti	
+corrupti_dust	ITEM	Corrupti Dust	
+crimson_block	BLOCK	Block of Crimson	
+crimson_ingot	ITEM	Crimson Ingot	
+crystal_block	BLOCK	Block of Crystal	
+crystal_ingot	ITEM	Crystal Ingot	
+crystallized_alloy_block	BLOCK	Block of Crystallized Alloy	
+crystallized_alloy_ingot	ITEM	Crystallized Alloy Ingot	
+crystallized_alloy_plate	ITEM	Crystallized Alloy Plate	
+crystallized_lapis_lazuli_block	BLOCK	Block of Crystallized Lapis Lazuli	
+crystallized_lapis_lazuli_gem	ITEM	Crystallized Lapis Lazuli Gem	
+cyanite_block	BLOCK	Block of Cyanite	
+dark_steel_block	BLOCK	Block of Dark Steel	
+dark_steel_gear	ITEM	Dark Steel Gear	
+dark_steel_ingot	ITEM	Dark Steel Ingot	
+dark_steel_nugget	ITEM	Dark Steel Nugget	
+deepslate_aluminum_ore	ORE	Deepslate Aluminum Ore	
+deepslate_boron_ore	ORE	Deepslate Boron Ore	
+deepslate_chromium_ore	ORE	Deepslate Chromium Ore	
+deepslate_cinnabar_ore	ORE	Deepslate Cinnabar Ore	
+deepslate_fluorite_ore	ORE	Deepslate Fluorite Ore	
+deepslate_infinity_ore	ORE	Deepslate Infinity Ore	
+deepslate_iridium_ore	ORE	Deepslate Iridium Ore	
+deepslate_naquadah_ore	ORE	Deepslate Naquadah Ore	
+deepslate_osmium_ore	ORE	Deepslate Osmium Ore	
+deepslate_peridot_ore	ORE	Deepslate Peridot Ore	
+deepslate_platinum_ore	ORE	Deepslate Platinum Ore	
+deepslate_prosperity_ore	ORE	Deepslate Prosperity Ore	
+deepslate_quartz_ore	ORE	Deepslate Quartz Ore	
+deepslate_raw_cinnabar_ore	ORE	Deepslate Raw Cinnabar Ore	
+deepslate_ruby_ore	ORE	Deepslate Ruby Ore	
+deepslate_salt_ore	ORE	Deepslate Salt Ore	
+deepslate_sapphire_ore	ORE	Deepslate Sapphire Ore	
+deepslate_sulfur_ore	ORE	Deepslate Sulfur Ore	
+deepslate_titanium_ore	ORE	Deepslate Titanium Ore	
+deepslate_uranium_ore	ORE	Deepslate Uranium Ore	
+deepslate_zinc_ore	ORE	Deepslate Zinc Ore	
+deorum_block	BLOCK	Block of Deorum	
+deorum_nugget	ITEM	Deorum Nugget	
+desh_arcane_cluster	ITEM	Desh Arcane Cluster	
+desh_block	BLOCK	Block of Desh	
+desh_concentrate	ITEM	Desh Concentrate	
+desh_crushed_ore	ITEM	Crushed Desh Ore	
+desh_dust	ITEM	Desh Dust	
+desh_ingot	ITEM	Desh Ingot	
+desh_nugget	ITEM	Desh Nugget	
+desh_processing_clump	ITEM	Desh Processing Clump	
+desh_processing_gem	ITEM	Desh Processing Gem	
+desh_small_processing_clump	ITEM	Desh Small Processing Clump	
+desh_tiny_dust	ITEM	Tiny Pile of Desh Dust	
+desh_washed_ore	ITEM	Washed Desh Ore	
+diamond_dust	ITEM	Diamond Dust	
+diamond_enriched	ITEM	Enriched Diamond	
+diamond_gear	ITEM	Diamond Gear	
+diamond_plate	ITEM	Diamond Plate	
+diamond_rod	ITEM	Diamond Rod	
+dimensional_shard_ore	ORE	Dimensional Shard Ore	
+dimensional_shard_shard	ITEM	Dimensional Shard	
+draconic_block	BLOCK	Block of Draconic	
+draconic_dust	ITEM	Draconic Dust	
+draconic_fragment	ITEM	Draconic Fragment	
+draconium_block	BLOCK	Block of Draconium	
+dragonstone_block	BLOCK	Block of Dragonstone	
+dragonstone_gem	ITEM	Dragonstone Gem	
+dragonyst_block	BLOCK	Block of Dragonyst	
+duratium_block	BLOCK	Block of Duratium	
+duratium_dust	ITEM	Duratium Dust	
+duratium_ingot	ITEM	Duratium Ingot	
+echo_block	BLOCK	Block of Echo	
+eclipsealloy_block	BLOCK	Block of Eclipsealloy	
+eclipsealloy_concentrate	ITEM	Eclipsealloy Concentrate	
+eclipsealloy_crushed_ore	ITEM	Crushed Eclipsealloy Ore	
+eclipsealloy_washed_ore	ITEM	Washed Eclipsealloy Ore	
+electrum_block	BLOCK	Block of Electrum	
+electrum_dust	ITEM	Electrum Dust	
+electrum_gear	ITEM	Electrum Gear	
+electrum_nugget	ITEM	Electrum Nugget	
+electrum_plate	ITEM	Electrum Plate	
+electrum_rod	ITEM	Electrum Rod	
+electrum_wire	ITEM	Electrum Wire	
+elementium_block	BLOCK	Block of Elementium	
+elementium_ingot	ITEM	Elementium Ingot	
+elementium_nugget	ITEM	Elementium Nugget	
+ember_block	BLOCK	Block of Ember	
+ember_dust	ITEM	Ember Dust	
+ember_gem	ITEM	Ember Gem	
+emerald_dust	ITEM	Emerald Dust	
+end_aluminum_ore	ORE	End Aluminum Ore	
+end_californium_ore	ORE	End Californium Ore	
+end_cinnabar_ore	ORE	End Cinnabar Ore	
+end_dimensional_shard_ore	ORE	End Dimensional Shard Ore	
+end_fluorite_ore	ORE	End Fluorite Ore	
+end_iridium_ore	ORE	End Iridium Ore	
+end_lead_ore	ORE	End Lead Ore	
+end_naquadah_ore	ORE	End Naquadah Ore	
+end_nickel_ore	ORE	End Nickel Ore	
+end_osmium_ore	ORE	End Osmium Ore	
+end_peridot_ore	ORE	End Peridot Ore	
+end_platinum_ore	ORE	End Platinum Ore	
+end_prosperity_ore	ORE	End Prosperity Ore	
+end_ruby_ore	ORE	End Ruby Ore	
+end_salt_ore	ORE	End Salt Ore	
+end_sapphire_ore	ORE	End Sapphire Ore	
+end_silver_ore	ORE	End Silver Ore	
+end_steel_block	BLOCK	Block of End Steel	
+end_steel_ingot	ITEM	End Steel Ingot	
+end_steel_nugget	ITEM	End Steel Nugget	
+end_stone_block	BLOCK	Block of End Stone	
+end_stone_dust	ITEM	End Stone Dust	
+end_sulfur_ore	ORE	End Sulfur Ore	
+end_tin_ore	ORE	End Tin Ore	
+end_uranium_ore	ORE	End Uranium Ore	
+end_zinc_ore	ORE	End Zinc Ore	
+ender_block	BLOCK	Block of Ender	
+ender_crystal_block	BLOCK	Block of Ender Crystal	
+ender_ingot	ITEM	Ender Ingot	
+ender_nugget	ITEM	Ender Nugget	
+ender_pearl_block	BLOCK	Block of Ender Pearl	
+ender_pearl_dust	ITEM	Ender Pearl Dust	
+ender_pearl_fragment	ITEM	Ender Pearl Fragment	
+enderium_block	BLOCK	Block of Enderium	
+enderium_dust	ITEM	Enderium Dust	
+enderium_gear	ITEM	Enderium Gear	
+enderium_nugget	ITEM	Enderium Nugget	
+enderium_plate	ITEM	Enderium Plate	
+enderium_rod	ITEM	Enderium Rod	
+enderium_wire	ITEM	Enderium Wire	
+energetic_alloy_block	BLOCK	Block of Energetic Alloy	
+energetic_alloy_ingot	ITEM	Energetic Alloy Ingot	
+energetic_alloy_nugget	ITEM	Energetic Alloy Nugget	
+energite_block	BLOCK	Block of Energite	
+energite_dust	ITEM	Energite Dust	
+energized_alloy_block	BLOCK	Block of Energized Alloy	
+energized_alloy_ingot	ITEM	Energized Alloy Ingot	
+energized_alloy_plate	ITEM	Energized Alloy Plate	
+energized_copper_block	BLOCK	Block of Energized Copper	
+energized_copper_ingot	ITEM	Energized Copper Ingot	
+energized_copper_plate	ITEM	Energized Copper Plate	
+energized_copper_wire	ITEM	Energized Copper Wire	
+energized_gear	ITEM	Energized Gear	
+energized_gold_block	BLOCK	Block of Energized Gold	
+energized_gold_ingot	ITEM	Energized Gold Ingot	
+energized_gold_plate	ITEM	Energized Gold Plate	
+energized_gold_wire	ITEM	Energized Gold Wire	
+enticing_crystal_block	BLOCK	Block of Enticing Crystal	
+entro_block	BLOCK	Block of Entro	
+entro_dust	ITEM	Entro Dust	
+entro_gem	ITEM	Entro Gem	
+entro_shard	ITEM	Entro Shard	
+ferricore_block	BLOCK	Block of Ferricore	
+ferricore_concentrate	ITEM	Ferricore Concentrate	
+ferricore_crushed_ore	ITEM	Crushed Ferricore Ore	
+ferricore_washed_ore	ITEM	Washed Ferricore Ore	
+fluix_block	BLOCK	Block of Fluix	
+fluix_dust	ITEM	Fluix Dust	
+fluix_gem	ITEM	Fluix Gem	
+fluorite_block	BLOCK	Block of Fluorite	
+fluorite_dust	ITEM	Fluorite Dust	
+fluorite_gem	ITEM	Fluorite Gem	
+fluorite_ore	ORE	Fluorite Ore	
+fluxite_block	BLOCK	Block of Fluxite	
+fluxite_gem	ITEM	Fluxite Gem	
+glowstone_block	BLOCK	Block of Glowstone	
+gold_arcane_cluster	ITEM	Gold Arcane Cluster	
+gold_clump	ITEM	Gold Clump	
+gold_concentrate	ITEM	Gold Concentrate	
+gold_crushed_ore	ITEM	Crushed Gold Ore	
+gold_crystal	ITEM	Gold Crystal	
+gold_dirty_dust	ITEM	Gold Dirty Dust	
+gold_dust	ITEM	Gold Dust	
+gold_enriched	ITEM	Enriched Gold	
+gold_gear	ITEM	Gold Gear	
+gold_ore_chunk	ITEM	Gold Ore Chunk	
+gold_plate	ITEM	Gold Plate	
+gold_processing_clump	ITEM	Gold Processing Clump	
+gold_processing_gem	ITEM	Gold Processing Gem	
+gold_rod	ITEM	Gold Rod	
+gold_shard	ITEM	Gold Shard	
+gold_small_dust	ITEM	Small Pile of Gold Dust	
+gold_small_processing_clump	ITEM	Gold Small Processing Clump	
+gold_washed_ore	ITEM	Washed Gold Ore	
+gold_wire	ITEM	Gold Wire	
+grains_of_infinity_block	BLOCK	Block of Grains Of Infinity	
+grains_of_infinity_dust	ITEM	Grains Of Infinity Dust	
+grains_of_pizeallity_block	BLOCK	Block of Grains Of Pizeallity	
+grains_of_pizeallity_dust	ITEM	Grains Of Pizeallity Dust	
+grains_of_prescience_block	BLOCK	Block of Grains Of Prescience	
+grains_of_prescience_dust	ITEM	Grains Of Prescience Dust	
+grains_of_the_end_block	BLOCK	Block of Grains Of The End	
+grains_of_the_end_dust	ITEM	Grains Of The End Dust	
+grains_of_vibrancy_block	BLOCK	Block of Grains Of Vibrancy	
+grains_of_vibrancy_dust	ITEM	Grains Of Vibrancy Dust	
+graphite_block	BLOCK	Block of Graphite	
+graphite_ingot	ITEM	Graphite Ingot	
+hepatizon_block	BLOCK	Block of Hepatizon	
+hexsteel_block	BLOCK	Block of Hexsteel	
+hexsteel_ingot	ITEM	Hexsteel Ingot	
+hextech_block	BLOCK	Block of Hextech	
+ice_block	BLOCK	Block of Ice	
+ice_dust	ITEM	Ice Dust	
+iesnium_arcane_cluster	ITEM	Iesnium Arcane Cluster	
+iesnium_block	BLOCK	Block of Iesnium	
+iesnium_concentrate	ITEM	Iesnium Concentrate	
+iesnium_crushed_ore	ITEM	Crushed Iesnium Ore	
+iesnium_dust	ITEM	Iesnium Dust	
+iesnium_nugget	ITEM	Iesnium Nugget	
+iesnium_processing_clump	ITEM	Iesnium Processing Clump	
+iesnium_processing_gem	ITEM	Iesnium Processing Gem	
+iesnium_small_processing_clump	ITEM	Iesnium Small Processing Clump	
+iesnium_tiny_dust	ITEM	Tiny Pile of Iesnium Dust	
+iesnium_washed_ore	ITEM	Washed Iesnium Ore	
+imperium_block	BLOCK	Block of Imperium	
+imperium_essence_block	BLOCK	Imperium Essence Block	
+imperium_gem	ITEM	Imperium Gem	
+imperium_gem_block	BLOCK	Imperium Gem Block	
+imperium_ingot	ITEM	Imperium Ingot	
+imperium_nugget	ITEM	Imperium Nugget	
+inferium_arcane_cluster	ITEM	Inferium Arcane Cluster	
+inferium_block	BLOCK	Block of Inferium	
+inferium_dust	ITEM	Inferium Dust	
+inferium_essence_block	BLOCK	Inferium Essence Block	
+inferium_gem	ITEM	Inferium Gem	
+inferium_gem_block	BLOCK	Inferium Gem Block	
+inferium_ingot	ITEM	Inferium Ingot	
+inferium_nugget	ITEM	Inferium Nugget	
+inferium_processing_clump	ITEM	Inferium Processing Clump	
+inferium_processing_gem	ITEM	Inferium Processing Gem	
+inferium_small_processing_clump	ITEM	Inferium Small Processing Clump	
+inferium_tiny_dust	ITEM	Tiny Pile of Inferium Dust	
+infinity_arcane_cluster	ITEM	Infinity Arcane Cluster	
+infinity_block	BLOCK	Block of Infinity	
+infinity_dust	ITEM	Infinity Dust	
+infinity_ingot	ITEM	Infinity Ingot	
+infinity_nugget	ITEM	Infinity Nugget	
+infinity_ore	ORE	Infinity Ore	
+infinity_processing_clump	ITEM	Infinity Processing Clump	
+infinity_processing_gem	ITEM	Infinity Processing Gem	
+infinity_small_processing_clump	ITEM	Infinity Small Processing Clump	
+infinity_tiny_dust	ITEM	Tiny Pile of Infinity Dust	
+infinium_stellarum_block	BLOCK	Block of Infinium Stellarum	
+infinium_stellarum_ingot	ITEM	Infinium Stellarum Ingot	
+infused_entro_block	BLOCK	Block of Infused Entro	
+infused_entro_ingot	ITEM	Infused Entro Ingot	
+insanium_block	BLOCK	Block of Insanium	
+insanium_essence_block	BLOCK	Insanium Essence Block	
+insanium_gem	ITEM	Insanium Gem	
+insanium_gem_block	BLOCK	Insanium Gem Block	
+insanium_ingot	ITEM	Insanium Ingot	
+insanium_nugget	ITEM	Insanium Nugget	
+insulating_resin_block	BLOCK	Block of Insulating Resin	
+insulating_resin_ingot	ITEM	Insulating Resin Ingot	
+invar_block	BLOCK	Block of Invar	
+invar_dust	ITEM	Invar Dust	
+invar_gear	ITEM	Invar Gear	
+invar_nugget	ITEM	Invar Nugget	
+invar_ore_hammer	HAMMER	Invar Ore Hammer	192
+invar_plate	ITEM	Invar Plate	
+invar_rod	ITEM	Invar Rod	
+invar_wire	ITEM	Invar Wire	
+iridium_arcane_cluster	ITEM	Iridium Arcane Cluster	
+iridium_block	BLOCK	Block of Iridium	
+iridium_concentrate	ITEM	Iridium Concentrate	
+iridium_crushed_ore	ITEM	Crushed Iridium Ore	
+iridium_dust	ITEM	Iridium Dust	
+iridium_gear	ITEM	Iridium Gear	
+iridium_ingot	ITEM	Iridium Ingot	
+iridium_nugget	ITEM	Iridium Nugget	
+iridium_ore	ORE	Iridium Ore	
+iridium_ore_chunk	ITEM	Iridium Ore Chunk	
+iridium_plate	ITEM	Iridium Plate	
+iridium_processing_clump	ITEM	Iridium Processing Clump	
+iridium_processing_gem	ITEM	Iridium Processing Gem	
+iridium_rod	ITEM	Iridium Rod	
+iridium_small_processing_clump	ITEM	Iridium Small Processing Clump	
+iridium_tiny_dust	ITEM	Tiny Pile of Iridium Dust	
+iridium_washed_ore	ITEM	Washed Iridium Ore	
+iridium_wire	ITEM	Iridium Wire	
+iron_arcane_cluster	ITEM	Iron Arcane Cluster	
+iron_clump	ITEM	Iron Clump	
+iron_concentrate	ITEM	Iron Concentrate	
+iron_crushed_ore	ITEM	Crushed Iron Ore	
+iron_crystal	ITEM	Iron Crystal	
+iron_dirty_dust	ITEM	Iron Dirty Dust	
+iron_dust	ITEM	Iron Dust	
+iron_enriched	ITEM	Enriched Iron	
+iron_gear	ITEM	Iron Gear	
+iron_ore_chunk	ITEM	Iron Ore Chunk	
+iron_ore_hammer	HAMMER	Iron Ore Hammer	96
+iron_plate	ITEM	Iron Plate	
+iron_processing_clump	ITEM	Iron Processing Clump	
+iron_processing_gem	ITEM	Iron Processing Gem	
+iron_rod	ITEM	Iron Rod	
+iron_shard	ITEM	Iron Shard	
+iron_small_dust	ITEM	Small Pile of Iron Dust	
+iron_small_processing_clump	ITEM	Iron Small Processing Clump	
+iron_washed_ore	ITEM	Washed Iron Ore	
+iron_wire	ITEM	Iron Wire	
+knightslime_block	BLOCK	Block of Knightslime	
+lapis_dust	ITEM	Lapis Dust	
+lithium_block	BLOCK	Block of Lithium	
+lithium_dust	ITEM	Lithium Dust	
+lumium_block	BLOCK	Block of Lumium	
+lumium_dust	ITEM	Lumium Dust	
+lumium_gear	ITEM	Lumium Gear	
+lumium_ingot	ITEM	Lumium Ingot	
+lumium_nugget	ITEM	Lumium Nugget	
+lumium_plate	ITEM	Lumium Plate	
+lumium_rod	ITEM	Lumium Rod	
+lumivex_block	BLOCK	Block of Lumivex	
+lumivex_dust	ITEM	Lumivex Dust	
+lumivex_ingot	ITEM	Lumivex Ingot	
+malachite_block	BLOCK	Block of Malachite	
+malachite_ingot	ITEM	Malachite Ingot	
+mana_block	BLOCK	Block of Mana	
+mana_diamond_block	BLOCK	Block of Mana Diamond	
+mana_diamond_gem	ITEM	Mana Diamond Gem	
+mana_dust	ITEM	Mana Dust	
+manasteel_block	BLOCK	Block of Manasteel	
+manasteel_ingot	ITEM	Manasteel Ingot	
+manasteel_nugget	ITEM	Manasteel Nugget	
+manganese_block	BLOCK	Block of Manganese	
+manyullyn_block	BLOCK	Block of Manyullyn	
+mazarine_block	BLOCK	Block of Mazarine	
+mazarine_ingot	ITEM	Mazarine Ingot	
+molybdenum_block	BLOCK	Block of Molybdenum	
+moon_desh_ore	ORE	Moon Desh Ore	
+moon_iron_ore	ORE	Moon Iron Ore	
+moon_titanium_ore	ORE	Moon Titanium Ore	
+mundabitur_block	BLOCK	Block of Mundabitur	
+naquadah_arcane_cluster	ITEM	Naquadah Arcane Cluster	
+naquadah_block	BLOCK	Block of Naquadah	
+naquadah_clump	ITEM	Naquadah Clump	
+naquadah_concentrate	ITEM	Naquadah Concentrate	
+naquadah_crushed_ore	ITEM	Crushed Naquadah Ore	
+naquadah_crystal	ITEM	Naquadah Crystal	
+naquadah_dirty_dust	ITEM	Naquadah Dirty Dust	
+naquadah_dust	ITEM	Naquadah Dust	
+naquadah_ingot	ITEM	Naquadah Ingot	
+naquadah_nugget	ITEM	Naquadah Nugget	
+naquadah_processing_clump	ITEM	Naquadah Processing Clump	
+naquadah_processing_gem	ITEM	Naquadah Processing Gem	
+naquadah_shard	ITEM	Naquadah Shard	
+naquadah_small_processing_clump	ITEM	Naquadah Small Processing Clump	
+naquadah_tiny_dust	ITEM	Tiny Pile of Naquadah Dust	
+naquadah_washed_ore	ITEM	Washed Naquadah Ore	
+neodymium_block	BLOCK	Block of Neodymium	
+neptunium_block	BLOCK	Block of Neptunium	
+neptunium_ingot	ITEM	Neptunium Ingot	
+neptunium_nugget	ITEM	Neptunium Nugget	
+nether_aluminum_ore	ORE	Nether Aluminum Ore	
+nether_cinnabar_ore	ORE	Nether Cinnabar Ore	
+nether_dimensional_shard_ore	ORE	Nether Dimensional Shard Ore	
+nether_fluorite_ore	ORE	Nether Fluorite Ore	
+nether_iridium_ore	ORE	Nether Iridium Ore	
+nether_lead_ore	ORE	Nether Lead Ore	
+nether_nickel_ore	ORE	Nether Nickel Ore	
+nether_osmium_ore	ORE	Nether Osmium Ore	
+nether_peridot_ore	ORE	Nether Peridot Ore	
+nether_platinum_ore	ORE	Nether Platinum Ore	
+nether_prosperity_ore	ORE	Nether Prosperity Ore	
+nether_ruby_ore	ORE	Nether Ruby Ore	
+nether_salt_ore	ORE	Nether Salt Ore	
+nether_sapphire_ore	ORE	Nether Sapphire Ore	
+nether_silver_ore	ORE	Nether Silver Ore	
+nether_sulfur_ore	ORE	Nether Sulfur Ore	
+nether_tin_ore	ORE	Nether Tin Ore	
+nether_uranium_ore	ORE	Nether Uranium Ore	
+nether_zinc_ore	ORE	Nether Zinc Ore	
+netherite_dust	ITEM	Netherite Dust	
+netherite_gear	ITEM	Netherite Gear	
+netherite_plate	ITEM	Netherite Plate	
+netherite_rod	ITEM	Netherite Rod	
+netherite_scrap_arcane_cluster	ITEM	Netherite Scrap Arcane Cluster	
+netherite_scrap_block	BLOCK	Block of Netherite Scrap	
+netherite_scrap_dust	ITEM	Netherite Scrap Dust	
+netherite_scrap_nugget	ITEM	Netherite Scrap Nugget	
+netherite_wire	ITEM	Netherite Wire	
+neutronium_block	BLOCK	Block of Neutronium	
+novite_arcane_cluster	ITEM	Novite Arcane Cluster	
+novite_block	BLOCK	Block of Novite	
+novite_concentrate	ITEM	Novite Concentrate	
+novite_crushed_ore	ITEM	Crushed Novite Ore	
+novite_dust	ITEM	Novite Dust	
+novite_ingot	ITEM	Novite Ingot	
+novite_nugget	ITEM	Novite Nugget	
+novite_ore	ORE	Novite Ore	
+novite_processing_clump	ITEM	Novite Processing Clump	
+novite_processing_gem	ITEM	Novite Processing Gem	
+novite_small_processing_clump	ITEM	Novite Small Processing Clump	
+novite_tiny_dust	ITEM	Tiny Pile of Novite Dust	
+novite_washed_ore	ITEM	Washed Novite Ore	
+obsidian_block	BLOCK	Block of Obsidian	
+obsidian_dust	ITEM	Obsidian Dust	
+obsidian_enriched	ITEM	Enriched Obsidian	
+obsidian_gear	ITEM	Obsidian Gear	
+obsidian_plate	ITEM	Obsidian Plate	
+obsidian_rod	ITEM	Obsidian Rod	
+obsidian_shard	ITEM	Obsidian Shard	
+obsidian_wire	ITEM	Obsidian Wire	
+osmium_arcane_cluster	ITEM	Osmium Arcane Cluster	
+osmium_block	BLOCK	Block of Osmium	
+osmium_clump	ITEM	Osmium Clump	
+osmium_concentrate	ITEM	Osmium Concentrate	
+osmium_crushed_ore	ITEM	Crushed Osmium Ore	
+osmium_crystal	ITEM	Osmium Crystal	
+osmium_dirty_dust	ITEM	Osmium Dirty Dust	
+osmium_dust	ITEM	Osmium Dust	
+osmium_enriched	ITEM	Enriched Osmium	
+osmium_gear	ITEM	Osmium Gear	
+osmium_ingot	ITEM	Osmium Ingot	
+osmium_nugget	ITEM	Osmium Nugget	
+osmium_ore	ORE	Osmium Ore	
+osmium_ore_chunk	ITEM	Osmium Ore Chunk	
+osmium_plate	ITEM	Osmium Plate	
+osmium_processing_clump	ITEM	Osmium Processing Clump	
+osmium_processing_gem	ITEM	Osmium Processing Gem	
+osmium_rod	ITEM	Osmium Rod	
+osmium_shard	ITEM	Osmium Shard	
+osmium_small_processing_clump	ITEM	Osmium Small Processing Clump	
+osmium_washed_ore	ITEM	Washed Osmium Ore	
+ostrum_block	BLOCK	Block of Ostrum	
+other_aluminum_ore	ORE	Other Aluminum Ore	
+other_cinnabar_ore	ORE	Other Cinnabar Ore	
+other_fluorite_ore	ORE	Other Fluorite Ore	
+other_iridium_ore	ORE	Other Iridium Ore	
+other_lead_ore	ORE	Other Lead Ore	
+other_nickel_ore	ORE	Other Nickel Ore	
+other_osmium_ore	ORE	Other Osmium Ore	
+other_peridot_ore	ORE	Other Peridot Ore	
+other_platinum_ore	ORE	Other Platinum Ore	
+other_ruby_ore	ORE	Other Ruby Ore	
+other_salt_ore	ORE	Other Salt Ore	
+other_sapphire_ore	ORE	Other Sapphire Ore	
+other_silver_ore	ORE	Other Silver Ore	
+other_sulfur_ore	ORE	Other Sulfur Ore	
+other_tin_ore	ORE	Other Tin Ore	
+other_uranium_ore	ORE	Other Uranium Ore	
+other_zinc_ore	ORE	Other Zinc Ore	
+otherrock_block	BLOCK	Block of Otherrock	
+otherrock_dust	ITEM	Otherrock Dust	
+otherstone_block	BLOCK	Block of Otherstone	
+otherstone_dust	ITEM	Otherstone Dust	
+otherworld_wood_block	BLOCK	Block of Otherworld Wood	
+otherworld_wood_dust	ITEM	Otherworld Wood Dust	
+packed_ice_block	BLOCK	Block of Packed Ice	
+packed_ice_dust	ITEM	Packed Ice Dust	
+palladium_block	BLOCK	Block of Palladium	
+peridot_block	BLOCK	Block of Peridot	
+peridot_dust	ITEM	Peridot Dust	
+peridot_gem	ITEM	Peridot Gem	
+peridot_ore	ORE	Peridot Ore	
+pig_iron_block	BLOCK	Block of Pig Iron	
+plastic_block	BLOCK	Block of Plastic	
+plastic_plate	ITEM	Plastic Plate	
+platinum_arcane_cluster	ITEM	Platinum Arcane Cluster	
+platinum_block	BLOCK	Block of Platinum	
+platinum_concentrate	ITEM	Platinum Concentrate	
+platinum_crushed_ore	ITEM	Crushed Platinum Ore	
+platinum_dust	ITEM	Platinum Dust	
+platinum_gear	ITEM	Platinum Gear	
+platinum_ingot	ITEM	Platinum Ingot	
+platinum_nugget	ITEM	Platinum Nugget	
+platinum_ore	ORE	Platinum Ore	
+platinum_ore_chunk	ITEM	Platinum Ore Chunk	
+platinum_ore_hammer	HAMMER	Platinum Ore Hammer	256
+platinum_plate	ITEM	Platinum Plate	
+platinum_processing_clump	ITEM	Platinum Processing Clump	
+platinum_processing_gem	ITEM	Platinum Processing Gem	
+platinum_rod	ITEM	Platinum Rod	
+platinum_washed_ore	ITEM	Washed Platinum Ore	
+plutonium_block	BLOCK	Block of Plutonium	
+plutonium_concentrate	ITEM	Plutonium Concentrate	
+plutonium_crushed_ore	ITEM	Crushed Plutonium Ore	
+plutonium_dust	ITEM	Plutonium Dust	
+plutonium_fuel_pellet	ITEM	Plutonium Fuel Pellet	
+plutonium_gear	ITEM	Plutonium Gear	
+plutonium_ingot	ITEM	Plutonium Ingot	
+plutonium_pellet	ITEM	Plutonium Pellet	
+plutonium_plate	ITEM	Plutonium Plate	
+plutonium_rod	ITEM	Plutonium Rod	
+plutonium_small_dust	ITEM	Small Pile of Plutonium Dust	
+plutonium_small_pellet	ITEM	Plutonium Small Pellet	
+plutonium_washed_ore	ITEM	Washed Plutonium Ore	
+plutonium_wire	ITEM	Plutonium Wire	
+polonium_pellet	ITEM	Polonium Pellet	
+prescient_crystal_block	BLOCK	Block of Prescient Crystal	
+prismarine_block	BLOCK	Block of Prismarine	
+prometheum_block	BLOCK	Block of Prometheum	
+prosperity_arcane_cluster	ITEM	Prosperity Arcane Cluster	
+prosperity_block	BLOCK	Block of Prosperity	
+prosperity_dust	ITEM	Prosperity Dust	
+prosperity_gem	ITEM	Prosperity Gem	
+prosperity_gem_block	BLOCK	Prosperity Gem Block	
+prosperity_ingot	ITEM	Prosperity Ingot	
+prosperity_nugget	ITEM	Prosperity Nugget	
+prosperity_ore	ORE	Prosperity Ore	
+prosperity_processing_clump	ITEM	Prosperity Processing Clump	
+prosperity_processing_gem	ITEM	Prosperity Processing Gem	
+prosperity_shard	ITEM	Prosperity Shard	
+prosperity_shard_block	BLOCK	Prosperity Shard Block	
+prosperity_small_processing_clump	ITEM	Prosperity Small Processing Clump	
+prosperity_tiny_dust	ITEM	Tiny Pile of Prosperity Dust	
+prudentium_block	BLOCK	Block of Prudentium	
+prudentium_essence_block	BLOCK	Prudentium Essence Block	
+prudentium_gem	ITEM	Prudentium Gem	
+prudentium_gem_block	BLOCK	Prudentium Gem Block	
+prudentium_ingot	ITEM	Prudentium Ingot	
+prudentium_nugget	ITEM	Prudentium Nugget	
+pulsating_alloy_block	BLOCK	Block of Pulsating Alloy	
+pulsating_alloy_ingot	ITEM	Pulsating Alloy Ingot	
+pulsating_alloy_nugget	ITEM	Pulsating Alloy Nugget	
+pulsating_crystal_block	BLOCK	Block of Pulsating Crystal	
+quantum_alloy_alloy	ITEM	Quantum Alloy	
+quantum_alloy_block	BLOCK	Block of Quantum Alloy	
+quantum_alloy_plate	ITEM	Quantum Alloy Plate	
+quartz_arcane_cluster	ITEM	Quartz Arcane Cluster	
+quartz_block	BLOCK	Compressed Quartz	
+quartz_dust	ITEM	Quartz Dust	
+quartz_nugget	ITEM	Quartz Nugget	
+quartz_ore	ORE	Quartz Ore	
+queens_slime_block	BLOCK	Block of Queens Slime	
+quicksilver_block	BLOCK	Block of Quicksilver	
+quicksilver_gem	ITEM	Quicksilver Gem	
+quicksilver_nugget	ITEM	Quicksilver Nugget	
+radiance_block	BLOCK	Block of Radiance	
+radiance_dust	ITEM	Radiance Dust	
+radiance_enriched	ITEM	Enriched Radiance	
+radiant_alloy_block	BLOCK	Block of Radiant Alloy	
+raw_aluminum	ITEM	Raw Aluminum	
+raw_aluminum_block	BLOCK	Block of Raw Aluminum	
+raw_boron	ITEM	Raw Boron	
+raw_boron_block	BLOCK	Block of Raw Boron	
+raw_chromium	ITEM	Raw Chromium	
+raw_chromium_block	BLOCK	Block of Raw Chromium	
+raw_cinnabar	ITEM	Raw Cinnabar	
+raw_cinnabar_ore	ORE	Raw Cinnabar Ore	
+raw_desh	ITEM	Raw Desh	
+raw_desh_block	BLOCK	Block of Raw Desh	
+raw_iesnium	ITEM	Raw Iesnium	
+raw_iesnium_block	BLOCK	Block of Raw Iesnium	
+raw_infinity	ITEM	Raw Infinity	
+raw_infinity_block	BLOCK	Block of Raw Infinity	
+raw_iridium	ITEM	Raw Iridium	
+raw_iridium_block	BLOCK	Block of Raw Iridium	
+raw_naquadah	ITEM	Raw Naquadah	
+raw_naquadah_block	BLOCK	Block of Raw Naquadah	
+raw_novite	ITEM	Raw Novite	
+raw_novite_block	BLOCK	Block of Raw Novite	
+raw_osmium	ITEM	Raw Osmium	
+raw_osmium_block	BLOCK	Block of Raw Osmium	
+raw_platinum_block	BLOCK	Block of Raw Platinum	
+raw_plutonium	ITEM	Raw Plutonium	
+raw_plutonium_block	BLOCK	Block of Raw Plutonium	
+raw_salt_block	BLOCK	Block of Raw Salt	
+raw_silicon	ITEM	Raw Silicon	
+raw_titanium	ITEM	Raw Titanium	
+raw_titanium_block	BLOCK	Block of Raw Titanium	
+raw_uranium	ITEM	Raw Uranium	
+raw_uranium_block	BLOCK	Block of Raw Uranium	
+raw_zinc	ITEM	Raw Zinc	
+raw_zinc_block	BLOCK	Block of Raw Zinc	
+redstone_alloy_block	BLOCK	Block of Redstone Alloy	
+redstone_alloy_ingot	ITEM	Redstone Alloy Ingot	
+redstone_alloy_nugget	ITEM	Redstone Alloy Nugget	
+redstone_enriched	ITEM	Enriched Redstone	
+redstone_gem	ITEM	Redstone Gem	
+refined_glowstone_block	BLOCK	Block of Refined Glowstone	
+refined_glowstone_nugget	ITEM	Refined Glowstone Nugget	
+refined_obsidian_block	BLOCK	Block of Refined Obsidian	
+refined_obsidian_dust	ITEM	Refined Obsidian Dust	
+research_block	BLOCK	Block of Research	
+research_dust	ITEM	Research Dust	
+rhevon_block	BLOCK	Block of Rhevon	
+rhevon_dust	ITEM	Rhevon Dust	
+rhevon_ingot	ITEM	Rhevon Ingot	
+rose_gold_block	BLOCK	Block of Rose Gold	
+rubber	ITEM	Rubber	
+ruby_block	BLOCK	Block of Ruby	
+ruby_dust	ITEM	Ruby Dust	
+ruby_gem	ITEM	Ruby Gem	
+ruby_ore	ORE	Ruby Ore	
+saffron_block	BLOCK	Block of Saffron	
+saffron_ingot	ITEM	Saffron Ingot	
+salt_block	BLOCK	Block of Salt	
+salt_deposit	ORE	Rock Salt Deposit	
+salt_dust	ITEM	Salt Dust	
+salt_ore	ORE	Salt Ore	
+sapphire_block	BLOCK	Block of Sapphire	
+sapphire_dust	ITEM	Sapphire Dust	
+sapphire_gem	ITEM	Sapphire Gem	
+sapphire_ore	ORE	Sapphire Ore	
+shadow_block	BLOCK	Block of Shadow	
+shadow_ingot	ITEM	Shadow Ingot	
+shattered_singularity_block	BLOCK	Block of Shattered Singularity	
+shattered_singularity_dust	ITEM	Shattered Singularity Dust	
+signalum_block	BLOCK	Block of Signalum	
+signalum_dust	ITEM	Signalum Dust	
+signalum_gear	ITEM	Signalum Gear	
+signalum_ingot	ITEM	Signalum Ingot	
+signalum_nugget	ITEM	Signalum Nugget	
+signalum_plate	ITEM	Signalum Plate	
+signalum_rod	ITEM	Signalum Rod	
+silicon	ITEM	Silicon	
+silicon_block	BLOCK	Block of Silicon	
+silicon_gem	ITEM	Silicon Gem	
+sky_stone_block	BLOCK	Block of Sky Stone	
+sky_stone_dust	ITEM	Sky Stone Dust	
+slimesteel_block	BLOCK	Block of Slimesteel	
+soul_copper_block	BLOCK	Block of Soul Copper	
+soul_copper_ingot	ITEM	Soul Copper Ingot	
+soul_copper_nugget	ITEM	Soul Copper Nugget	
+soularium_block	BLOCK	Block of Soularium	
+soularium_ingot	ITEM	Soularium Ingot	
+soularium_nugget	ITEM	Soularium Nugget	
+soulium_arcane_cluster	ITEM	Soulium Arcane Cluster	
+soulium_block	BLOCK	Block of Soulium	
+soulium_dust	ITEM	Soulium Dust	
+soulium_dust_block	BLOCK	Soulium Dust Block	
+soulium_gem	ITEM	Soulium Gem	
+soulium_gem_block	BLOCK	Soulium Gem Block	
+soulium_ingot	ITEM	Soulium Ingot	
+soulium_nugget	ITEM	Soulium Nugget	
+soulium_ore	ORE	Soulium Ore	
+soulium_processing_clump	ITEM	Soulium Processing Clump	
+soulium_processing_gem	ITEM	Soulium Processing Gem	
+soulium_small_processing_clump	ITEM	Soulium Small Processing Clump	
+soulium_tiny_dust	ITEM	Tiny Pile of Soulium Dust	
+spirit_attuned_block	BLOCK	Block of Spirit Attuned	
+stainless_steel_block	BLOCK	Block of Stainless Steel	
+stainless_steel_ingot	ITEM	Stainless Steel Ingot	
+steel_block	BLOCK	Block of Steel	
+steel_dust	ITEM	Steel Dust	
+steel_gear	ITEM	Steel Gear	
+steel_ingot	ITEM	Steel Ingot	
+steel_nugget	ITEM	Steel Nugget	
+steel_plate	ITEM	Steel Plate	
+steel_rod	ITEM	Steel Rod	
+steel_wire	ITEM	Steel Wire	
+stellarite_block	BLOCK	Block of Stellarite	
+stellarite_fragment	ITEM	Stellarite Fragment	
+stygian_steel_block	BLOCK	Block of Stygian Steel	
+sulfur_block	BLOCK	Block of Sulfur	
+sulfur_dust	ITEM	Sulfur Dust	
+sulfur_ore	ORE	Sulfur Ore	
+superconductor_wire	ITEM	Superconductor Wire	
+supremium_block	BLOCK	Block of Supremium	
+supremium_essence_block	BLOCK	Supremium Essence Block	
+supremium_gem	ITEM	Supremium Gem	
+supremium_gem_block	BLOCK	Supremium Gem Block	
+supremium_ingot	ITEM	Supremium Ingot	
+supremium_nugget	ITEM	Supremium Nugget	
+tertium_block	BLOCK	Block of Tertium	
+tertium_essence_block	BLOCK	Tertium Essence Block	
+tertium_gem	ITEM	Tertium Gem	
+tertium_gem_block	BLOCK	Tertium Gem Block	
+tertium_ingot	ITEM	Tertium Ingot	
+tertium_nugget	ITEM	Tertium Nugget	
+thaumium_block	BLOCK	Block of Thaumium	
+thaumium_nugget	ITEM	Thaumium Nugget	
+thaumium_plate	ITEM	Thaumium Plate	
+thorium_block	BLOCK	Block of Thorium	
+titanium_arcane_cluster	ITEM	Titanium Arcane Cluster	
+titanium_block	BLOCK	Block of Titanium	
+titanium_concentrate	ITEM	Titanium Concentrate	
+titanium_crushed_ore	ITEM	Crushed Titanium Ore	
+titanium_dust	ITEM	Titanium Dust	
+titanium_ingot	ITEM	Titanium Ingot	
+titanium_nugget	ITEM	Titanium Nugget	
+titanium_ore	ORE	Titanium Ore	
+titanium_processing_clump	ITEM	Titanium Processing Clump	
+titanium_processing_gem	ITEM	Titanium Processing Gem	
+titanium_small_processing_clump	ITEM	Titanium Small Processing Clump	
+titanium_tiny_dust	ITEM	Tiny Pile of Titanium Dust	
+titanium_washed_ore	ITEM	Washed Titanium Ore	
+tough_alloy_block	BLOCK	Block of Tough Alloy	
+tough_alloy_ingot	ITEM	Tough Alloy Ingot	
+tough_alloy_unrefined_alloy	ITEM	Tough Alloy Unrefined Alloy	
+unobtainium_block	BLOCK	Block of Unobtainium	
+uraninite_block	BLOCK	Block of Uraninite	
+uranium_arcane_cluster	ITEM	Uranium Arcane Cluster	
+uranium_block	BLOCK	Block of Uranium	
+uranium_clump	ITEM	Uranium Clump	
+uranium_concentrate	ITEM	Uranium Concentrate	
+uranium_crushed_ore	ITEM	Crushed Uranium Ore	
+uranium_crystal	ITEM	Uranium Crystal	
+uranium_dirty_dust	ITEM	Uranium Dirty Dust	
+uranium_dust	ITEM	Uranium Dust	
+uranium_dust_block	BLOCK	Uranium Dust Block	
+uranium_fuel_pellet	ITEM	Uranium Fuel Pellet	
+uranium_gear	ITEM	Uranium Gear	
+uranium_ingot	ITEM	Uranium Ingot	
+uranium_nugget	ITEM	Uranium Nugget	
+uranium_ore	ORE	Uranium Ore	
+uranium_ore_chunk	ITEM	Uranium Ore Chunk	
+uranium_plate	ITEM	Uranium Plate	
+uranium_processing_gem	ITEM	Uranium Processing Gem	
+uranium_rod	ITEM	Uranium Rod	
+uranium_shard	ITEM	Uranium Shard	
+uranium_small_dust	ITEM	Small Pile of Uranium Dust	
+uranium_small_pellet	ITEM	Uranium Small Pellet	
+uranium_washed_ore	ITEM	Washed Uranium Ore	
+uranium_wire	ITEM	Uranium Wire	
+vanadium_block	BLOCK	Block of Vanadium	
+vibranium_block	BLOCK	Block of Vibranium	
+vibrant_alloy_block	BLOCK	Block of Vibrant Alloy	
+vibrant_alloy_ingot	ITEM	Vibrant Alloy Ingot	
+vibrant_alloy_nugget	ITEM	Vibrant Alloy Nugget	
+vibrant_crystal_block	BLOCK	Block of Vibrant Crystal	
+vibrant_gear	ITEM	Vibrant Gear	
+void_metal_block	BLOCK	Block of Void Metal	
+void_metal_nugget	ITEM	Void Metal Nugget	
+void_metal_plate	ITEM	Void Metal Plate	
+weather_crystal_block	BLOCK	Block of Weather Crystal	
+wither_skull_fragment	ITEM	Wither Skull Fragment	
+witherite_block	BLOCK	Block of Witherite	
+wood_block	BLOCK	Block of Wood	
+wood_dust	ITEM	Wood Dust	
+zinc_arcane_cluster	ITEM	Zinc Arcane Cluster	
+zinc_block	BLOCK	Block of Zinc	
+zinc_concentrate	ITEM	Zinc Concentrate	
+zinc_crushed_ore	ITEM	Crushed Zinc Ore	
+zinc_dust	ITEM	Zinc Dust	
+zinc_gear	ITEM	Zinc Gear	
+zinc_ingot	ITEM	Zinc Ingot	
+zinc_nugget	ITEM	Zinc Nugget	
+zinc_ore	ORE	Zinc Ore	
+zinc_ore_chunk	ITEM	Zinc Ore Chunk	
+zinc_plate	ITEM	Zinc Plate	
+zinc_processing_clump	ITEM	Zinc Processing Clump	
+zinc_processing_gem	ITEM	Zinc Processing Gem	
+zinc_rod	ITEM	Zinc Rod	
+zinc_small_processing_clump	ITEM	Zinc Small Processing Clump	
+zinc_tiny_dust	ITEM	Tiny Pile of Zinc Dust	
+zinc_washed_ore	ITEM	Washed Zinc Ore	

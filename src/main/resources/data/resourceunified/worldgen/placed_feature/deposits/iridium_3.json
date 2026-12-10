@@ -1,0 +1,1 @@
+{"feature":"resourceunified:deposits/iridium_3","placement":[{"chance":12,"type":"minecraft:rarity_filter"},{"type":"minecraft:in_square"},{"height":{"min_inclusive":{"absolute":-64},"max_inclusive":{"absolute":16},"type":"minecraft:trapezoid"},"type":"minecraft:height_range"},{"type":"minecraft:biome"}]}

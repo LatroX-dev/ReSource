@@ -1,0 +1,8 @@
+{
+  "parent": "resourceunified:block/silver_ore",
+  "textures": {
+    "ore_y": "resourceunified:block/silver_fracture_3",
+    "ore_z": "resourceunified:block/silver_fracture_1",
+    "ore_x": "resourceunified:block/silver_fracture_2"
+  }
+}

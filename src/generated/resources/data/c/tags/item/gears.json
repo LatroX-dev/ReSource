@@ -1,0 +1,33 @@
+{
+  "values": [
+    "#c:gears/aluminum",
+    "#c:gears/brass",
+    "#c:gears/bronze",
+    "#c:gears/constantan",
+    "#c:gears/copper",
+    "#c:gears/dark_steel",
+    "#c:gears/diamond",
+    "#c:gears/electrum",
+    "#c:gears/enderium",
+    "#c:gears/energized",
+    "#c:gears/gold",
+    "#c:gears/invar",
+    "#c:gears/iridium",
+    "#c:gears/iron",
+    "#c:gears/lead",
+    "#c:gears/lumium",
+    "#c:gears/netherite",
+    "#c:gears/nickel",
+    "#c:gears/obsidian",
+    "#c:gears/osmium",
+    "#c:gears/platinum",
+    "#c:gears/plutonium",
+    "#c:gears/signalum",
+    "#c:gears/silver",
+    "#c:gears/steel",
+    "#c:gears/tin",
+    "#c:gears/uranium",
+    "#c:gears/vibrant",
+    "#c:gears/zinc"
+  ]
+}

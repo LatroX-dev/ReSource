@@ -1,0 +1,14 @@
+{
+  "type": "resourceunified:add_ore_features",
+  "biomes": "#resourceunified:has_ore/lead",
+  "features": [
+    "resourceunified:lead_ore",
+    "resourceunified:lead_ore_upper",
+    "resourceunified:lead_ore_large",
+    "resourceunified:lead_ore_middle",
+    "resourceunified:lead_ore_scattered_small",
+    "resourceunified:lead_ore_scattered"
+  ],
+  "material": "lead",
+  "step": "underground_ores"
+}

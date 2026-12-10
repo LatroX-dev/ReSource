@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/soulium_gem_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:soulium_gem_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

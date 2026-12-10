@@ -1,0 +1,10 @@
+{
+  "values": [
+    "resourceunified:deepslate_salt_ore",
+    "resourceunified:end_salt_ore",
+    "resourceunified:nether_salt_ore",
+    "resourceunified:other_salt_ore",
+    "resourceunified:salt_deposit",
+    "resourceunified:salt_ore"
+  ]
+}

@@ -1,0 +1,1 @@
+{"feature":"resourceunified:deposits/sulfur_1","placement":[{"count":1,"type":"minecraft:count"},{"type":"minecraft:in_square"},{"height":{"min_inclusive":{"absolute":-64},"max_inclusive":{"absolute":25},"type":"minecraft:trapezoid"},"type":"minecraft:height_range"},{"type":"minecraft:biome"}]}

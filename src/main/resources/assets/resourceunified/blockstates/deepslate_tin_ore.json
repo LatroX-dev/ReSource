@@ -1,0 +1,15 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "resourceunified:block/deepslate_tin_ore"
+      },
+      {
+        "model": "resourceunified:block/deepslate_tin_ore_2"
+      },
+      {
+        "model": "resourceunified:block/deepslate_tin_ore_3"
+      }
+    ]
+  }
+}

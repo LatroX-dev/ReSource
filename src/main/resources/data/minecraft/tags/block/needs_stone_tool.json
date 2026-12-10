@@ -1,0 +1,17 @@
+{
+  "values": [
+    "resourceunified:tin_ore",
+    "resourceunified:deepslate_tin_ore",
+    "resourceunified:lead_ore",
+    "resourceunified:deepslate_lead_ore",
+    "resourceunified:tin_block",
+    "resourceunified:raw_tin_block",
+    "resourceunified:lead_block",
+    "resourceunified:raw_lead_block",
+    "resourceunified:nickel_ore",
+    "resourceunified:deepslate_nickel_ore",
+    "resourceunified:nickel_block",
+    "resourceunified:raw_nickel_block",
+    "#resourceunified:catalog/needs_stone_tool"
+  ]
+}

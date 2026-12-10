@@ -1,0 +1,58 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.latrox.resourceunified.mixin",
+  "plugin": "dev.latrox.resourceunified.mixin.ReSourceMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ItemEntityPickupMixin",
+    "MerchantOfferAccess",
+    "RecipeAdaptersReloadMixin",
+    "CreativeTabCacheAccess",
+    "MaterialTagPolicyMixin",
+    "JaopcaMaterialDiscoveryMixin",
+    "JamdOreTargetsMixin",
+    "RetainedHarvestMixin",
+    "RetainedResistanceMixin",
+    "ConfiguredOreOutputMixin",
+    "NaturalOreGenerationMixin",
+    "WorldgenStructureTemplateMixin",
+    "ProtoChunkOreSectionsMixin",
+    "OreSectionWritesMixin",
+    "FinalizeOreWritesMixin",
+    "SavedOreStatesMixin",
+    "PlayerMaterialStorageMixin",
+    "EnderDriveMaterialMixin",
+    "RsMaterialStorageMixin",
+    "QioMaterialLookupMixin",
+    "WorldMigrationShutdownMixin",
+    "RetainedPackSelectionMixin",
+    "WorldMigrationOpenMixin",
+    "NewWorldMigrationStateMixin"
+  ],
+  "server": [
+    "DedicatedWorldImportMixin"
+  ],
+  "client": [
+    "EmiRecipesMixin",
+    "EmiStackIndexAccess",
+    "EmiStackComparisonAccess",
+    "EmiSlotWidgetMixin",
+    "EmiRecipeAvailabilityMixin",
+    "EmiResolutionSourceMixin",
+    "EmiModQueryMixin",
+    "EmiRegexModQueryMixin",
+    "EmiNameQueryMixin",
+    "EmiRegexNameQueryMixin",
+    "EmiTagPagesMixin",
+    "EmiTreeNodeMixin",
+    "EmiTreeCostMixin",
+    "EmiTreeTooltipMixin",
+    "EmiLootOutputIndexMixin",
+    "SingleplayerWorldOpenMixin",
+    "EmptyWorldSelectionMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "resourceunified:nickel_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "resourceunified:nickel_ingot"
+  }
+}

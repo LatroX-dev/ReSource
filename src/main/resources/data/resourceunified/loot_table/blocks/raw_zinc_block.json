@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/raw_zinc_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:raw_zinc_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

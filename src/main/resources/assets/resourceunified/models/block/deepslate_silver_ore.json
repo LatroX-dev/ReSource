@@ -1,0 +1,10 @@
+{
+  "parent": "resourceunified:block/layered_ore",
+  "textures": {
+    "host_side": "minecraft:block/deepslate",
+    "host_end": "minecraft:block/deepslate_top",
+    "ore_y": "resourceunified:block/silver_fracture_1",
+    "ore_z": "resourceunified:block/silver_fracture_2",
+    "ore_x": "resourceunified:block/silver_fracture_3"
+  }
+}

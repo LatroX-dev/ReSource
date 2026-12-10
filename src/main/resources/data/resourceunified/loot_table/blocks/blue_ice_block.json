@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/blue_ice_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:blue_ice_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

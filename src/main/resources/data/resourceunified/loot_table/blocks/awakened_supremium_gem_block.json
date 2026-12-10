@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/awakened_supremium_gem_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:awakened_supremium_gem_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

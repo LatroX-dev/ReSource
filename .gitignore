@@ -1,0 +1,13 @@
+.DS_Store
+.gradle/
+build/
+run/
+runs/
+out/
+.idea/
+*.iml
+src/generated/resources/.cache/
+__pycache__/
+.venv/
+*.pyc
+logs/

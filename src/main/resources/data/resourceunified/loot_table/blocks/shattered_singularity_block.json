@@ -1,0 +1,1 @@
+{"type":"minecraft:block","random_sequence":"resourceunified:blocks/shattered_singularity_block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"resourceunified:shattered_singularity_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

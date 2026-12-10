@@ -1,0 +1,1 @@
+{"feature":"resourceunified:deposits/salt_1","placement":[{"heightmap":"OCEAN_FLOOR_WG","type":"minecraft:heightmap"},{"type":"minecraft:in_square"},{"predicate":{"fluids":"minecraft:water","type":"minecraft:matching_fluids"},"type":"minecraft:block_predicate_filter"},{"type":"minecraft:biome"}]}

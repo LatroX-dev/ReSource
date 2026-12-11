@@ -3,6 +3,7 @@ package dev.latrox.resourceunified.migration;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.latrox.resourceunified.pack.PackConfig;
+import java.math.BigInteger;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.ByteArrayTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongTag;
@@ -43,6 +45,7 @@ public final class MaterialNbt {
         "blocks", "block_states", "item_types", "block_types", "filter", "filters");
     private static final Set<String> EQUIPMENT = Set.of("mainhand", "offhand", "head", "chest", "legs",
         "feet", "body", "saddle");
+    private static final Set<String> VANILLA_SLOT_KEYS = Set.of("Slot", "id", "count", "components", "tag", "Count");
     private static final List<String> PARTS = List.of("up", "down", "north", "south", "west", "east", "cable");
     private final Map<String, String> items;
     private final Map<String, String> blocks;
@@ -88,6 +91,22 @@ public final class MaterialNbt {
         child(root, "Data", data -> child(data, "Player", this::entity));
         if (root.contains("Inventory") || root.contains("EnderItems") || root.contains("Pos") || root.contains("equipment")) {
             entity(root);
+        }
+        if (SavedMaterialStacks.isCorpseDeath(root)) {
+            corpseDeath(root);
+        }
+        // Lootr section files store a top-level ListTag under "data" with per-player inventories.
+        if (root.get("data") instanceof ListTag dataList) {
+            for (int i = 0; i < dataList.size(); i++) {
+                if (dataList.get(i) instanceof CompoundTag store
+                        && store.contains("info") && store.contains("inventories")) {
+                    child(store, "inventories", inventories -> {
+                        for (String playerUuid : inventories.keySet()) {
+                            stacks(inventories, playerUuid);
+                        }
+                    });
+                }
+            }
         }
         // Saved structure templates use palette indices in blocks[].state, including multi-palette templates.
         if (root.contains("size") && root.contains("blocks")) {
@@ -136,6 +155,39 @@ public final class MaterialNbt {
                 SavedDrawerAndBackpackMaterials.visitBackpackTemplates(data, this::stack, this::typedEntity);
             }
             if (data.contains("freq_list")) SavedDrawerAndBackpackMaterials.visitMekanismInventoryFrequencyData(data, this::stack);
+            if (data.contains("datas")
+                    || (data.get("contents") instanceof CompoundTag dankContents
+                        && (dankContents.contains("Items") || dankContents.contains("GhostItems")))) {
+                SavedDrawerAndBackpackMaterials.visitDankData(data, this::stack);
+            }
+            if (data.contains("EntityDrops")) bestiaryObservedDrops(data);
+            if (data.contains("Entities")) bestiaryLootCache(data);
+            if (data.contains("Entries")) bestiaryMonsterEntries(data);
+            if (data.get("inventory") instanceof CompoundTag omniInv
+                    && (omniInv.contains("entries") || omniInv.contains("error_entries"))) {
+                aeOmniCellList(omniInv, "entries");
+                aeOmniCellList(omniInv, "error_entries");
+            }
+            child(data, "unified_storage", this::beyondDimensionsStorage);
+            child(data, "undolist", map -> {
+                for (String uuid : map.keySet()) {
+                    each(map, uuid, statePos -> child(statePos, "blockstate", this::state));
+                }
+            });
+            child(data, "copypaste", map -> {
+                for (String uuid : map.keySet()) {
+                    child(map, uuid, packed -> each(packed, "blockstatemap", this::state));
+                }
+            });
+            child(data, "temaptag", map -> {
+                for (String uuid : map.keySet()) {
+                    each(map, uuid, tagPos -> {
+                        child(tagPos, "tedata", this::blockEntity);
+                        child(tagPos, "blocktag", this::blockEntity);
+                    });
+                }
+            });
+            each(data, "Mailboxes", mailbox -> stacks(mailbox, "Queue"));
         });
         remaining(root, "$", "", false);
     }
@@ -380,8 +432,16 @@ public final class MaterialNbt {
         child(node, "ShoulderEntityLeft", this::entity);
         child(node, "ShoulderEntityRight", this::entity);
         child(node, "storageHolder", holder -> stackField(holder, "storageItem"));
-        child(node, "neoforge:attachments", attachments ->
-            child(attachments, "sophisticatedstorageinmotion:storage_item", att -> stackField(att, "storage_item")));
+        child(node, "neoforge:attachments", attachments -> {
+            child(attachments, "sophisticatedstorageinmotion:storage_item", att -> stackField(att, "storage_item"));
+            child(attachments, "curios:inventory", this::curiosInventory);
+            child(attachments, "travelersbackpack:travelers_backpack", att -> stackField(att, "Backpack"));
+        });
+        if ("corpse:corpse".equals(id)
+                || (node.get("Death") instanceof CompoundTag death && SavedMaterialStacks.isCorpseDeath(death))) {
+            child(node, "Death", this::corpseDeath);
+            return;
+        }
         if ("mekanism:robit".equals(id)) {
             each(node, "items", slot ->
                 child(slot, "stored", stored -> SavedMachineMaterials.visitMekanismStored(stored, this::stack)));
@@ -465,7 +525,7 @@ public final class MaterialNbt {
             each(node, "tasks", this::rsTask);
         } else if (id.equals("pipez:item_pipe") || id.equals("pipez:universal_pipe")) {
             stacks(node, "Upgrades");
-        } else if (id.startsWith("mekanism:")) {
+        } else if (isMekanismNamespace(id)) {
             mekanismFilters(node, "filters");
             child(node, "single_item", res -> SavedMachineMaterials.visitMekanismResource(res, this::stack));
             if (node.contains("replace_target")) {
@@ -497,6 +557,27 @@ public final class MaterialNbt {
                     if (entry.contains("id")) stack(entry);
                     else stackField(entry, "item");
                 });
+            }
+        } else if (id.startsWith("trashcans:")) {
+            for (String key : node.keySet()) {
+                if (key.matches("itemFilter[0-9]+")) {
+                    oversizedStackField(node, key);
+                }
+            }
+            each(node, "deletedItems", stack -> SavedDrawerAndBackpackMaterials.visitOversizedStack(stack, this::stack));
+            for (String key : List.of("liquidItem", "energyItem")) {
+                oversizedStackField(node, key);
+            }
+        } else if (id.startsWith("framedblocks:")) {
+            for (String camoKey : List.of("camo", "camo_two")) {
+                child(node, camoKey, camo -> child(camo, "state", this::state));
+            }
+        } else if (!machine) {
+            if (isStandardSlottedItems(node.get("Items"))) {
+                stacks(node, "Items");
+            }
+            if (node.get("Inventory") instanceof CompoundTag inv && isStandardSlottedItems(inv.get("Items"))) {
+                stacks(inv, "Items");
             }
         }
         child(node, "components", c -> components(c, id));
@@ -638,7 +719,15 @@ public final class MaterialNbt {
                     if (ProviderRetirement.belongs(model, retiring)) replace(components, key, items);
                 }
                 case "minecraft:container", "ae2:upgrades", "ae2:exported_patterns", "ae2:crafting_inv",
-                    "modularrouters:filter", "laserio:itemstack_handler" -> slots(components, key);
+                    "modularrouters:filter", "laserio:itemstack_handler",
+                    "travelersbackpack:backpack_container", "travelersbackpack:upgrades",
+                    "travelersbackpack:tools_container", "travelersbackpack:starter_upgrades" -> slots(components, key);
+                case "travelersbackpack:slots" -> child(components, key,
+                    tbSlots -> each(tbSlots, "memory", entry -> stackField(entry, "item")));
+                case "dankstorage:total_selected" -> child(components, key, c -> oversizedStackField(c, "selected"));
+                case "dankstorage:top_stack" -> child(components, key, c -> oversizedStackField(c, "stack"));
+                case "buildinggadgets2:gadget_blockstate" -> child(components, key, this::state);
+                case "framedblocks:camo_list" -> each(components, key, camo -> child(camo, "state", this::state));
                 case "minecraft:bundle_contents", "minecraft:charged_projectiles" -> stacks(components, key);
                 case "minecraft:use_remainder" -> stackField(components, key);
                 case "minecraft:block_entity_data" -> child(components, key, this::blockEntity);
@@ -785,6 +874,273 @@ public final class MaterialNbt {
                 default -> { }
             }
         }
+    }
+
+    private void corpseDeath(CompoundTag death) {
+        for (String field : List.of("MainInventory", "ArmorInventory", "OffHandInventory", "Items")) {
+            stacks(death, field);
+        }
+        each(death, "Equipment", entry -> {
+            if (entry.contains("item")) stackField(entry, "item");
+            else if (entry.contains("id")) stack(entry);
+        });
+    }
+
+    private void curiosInventory(CompoundTag curiosInv) {
+        each(curiosInv, "Curios", entry -> {
+            if (entry.contains("StacksHandler")) {
+                child(entry, "StacksHandler", this::curiosStacksHandler);
+            } else if (entry.contains("Stacks") || entry.contains("Cosmetics") || entry.contains("invalidStacks")) {
+                curiosStacksHandler(entry);
+            } else {
+                for (String slotType : entry.keySet()) {
+                    child(entry, slotType, this::curiosStacksHandler);
+                }
+            }
+        });
+        stacks(curiosInv, "invalidStacks");
+    }
+
+    private void curiosStacksHandler(CompoundTag handler) {
+        for (String section : List.of("Stacks", "Cosmetics")) {
+            child(handler, section, inv -> each(inv, "Items", slot -> {
+                if (slot.contains("Stack")) stackField(slot, "Stack");
+                else if (slot.contains("item")) stackField(slot, "item");
+                else if (slot.contains("id")) stack(slot);
+            }));
+        }
+        stacks(handler, "invalidStacks");
+    }
+
+    private void oversizedStackField(CompoundTag parent, String key) {
+        child(parent, key, stack -> SavedDrawerAndBackpackMaterials.visitOversizedStack(stack, this::stack));
+    }
+
+    static boolean isMekanismNamespace(String id) {
+        return id.startsWith("mekanism:") || id.startsWith("mekanismgenerators:")
+            || id.startsWith("mekanism_extras:") || id.startsWith("mekmm:");
+    }
+
+    static boolean isStandardSlottedItems(Tag value) {
+        if (!(value instanceof ListTag list) || list.isEmpty()) return false;
+        boolean anyStack = false;
+        for (Tag element : list) {
+            if (!(element instanceof CompoundTag entry)) return false;
+            if (entry.isEmpty()) continue;
+            if (!(entry.get("Slot") instanceof NumericTag) || !(entry.get("id") instanceof StringTag)) return false;
+            if (!VANILLA_SLOT_KEYS.containsAll(entry.keySet())) return false;
+            anyStack = true;
+        }
+        return anyStack;
+    }
+
+    private String bestiaryTarget(String id) {
+        if (id.isEmpty() || PackConfig.isProtectedId(id)) return id;
+        String to = items.get(id);
+        if (to != null && (!remove || !owned(to))) return to;
+        return unresolved(id) ? null : id;
+    }
+
+    private void bestiaryObservedDrops(CompoundTag data) {
+        each(data, "EntityDrops", entityDrop -> {
+            if (entityDrop.get("ItemDrops") instanceof ListTag drops) {
+                var merged = new LinkedHashMap<String, CompoundTag>();
+                var next = new ListTag();
+                boolean changed = false;
+                for (Tag value : drops) {
+                    if (!(value instanceof CompoundTag entry) || !entry.contains("ItemId")) {
+                        next.add(value);
+                        continue;
+                    }
+                    String from = entry.getStringOr("ItemId", "");
+                    String to = bestiaryTarget(from);
+                    if (to == null) {
+                        changed = true;
+                        continue;
+                    }
+                    if (!to.equals(from)) {
+                        entry.putString("ItemId", to);
+                        changed = true;
+                    }
+                    var existing = merged.putIfAbsent(to, entry);
+                    if (existing == null) {
+                        next.add(entry);
+                    } else {
+                        long combined = (long) existing.getIntOr("Frequency", 0) + (long) entry.getIntOr("Frequency", 0);
+                        existing.putInt("Frequency", combined > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) combined);
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    entityDrop.put("ItemDrops", next);
+                    changes++;
+                }
+            }
+            child(entityDrop, "LastComputed", computed -> {
+                if (!(computed.get("Items") instanceof ListTag computedItems)) return;
+                var merged = new LinkedHashMap<String, CompoundTag>();
+                var next = new ListTag();
+                boolean changed = false;
+                for (Tag value : computedItems) {
+                    if (!(value instanceof CompoundTag entry) || !entry.contains("ItemId")) {
+                        next.add(value);
+                        continue;
+                    }
+                    String from = entry.getStringOr("ItemId", "");
+                    String to = bestiaryTarget(from);
+                    if (to == null) {
+                        changed = true;
+                        continue;
+                    }
+                    if (!to.equals(from)) {
+                        entry.putString("ItemId", to);
+                        changed = true;
+                    }
+                    var existing = merged.putIfAbsent(to, entry);
+                    if (existing == null) {
+                        next.add(entry);
+                    } else {
+                        float combined = Math.min(1.0f, existing.getFloatOr("Chance", 0f) + entry.getFloatOr("Chance", 0f));
+                        existing.putFloat("Chance", combined);
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    computed.put("Items", next);
+                    changes++;
+                }
+            });
+        });
+    }
+
+    private void bestiaryLootCache(CompoundTag data) {
+        each(data, "Entities", entityEntry -> {
+            if (!entityEntry.contains("EntityId") || !(entityEntry.get("Loot") instanceof ListTag loot)) return;
+            var next = new ListTag();
+            boolean changed = false;
+            for (Tag value : loot) {
+                if (!(value instanceof CompoundTag entry) || !entry.contains("ItemId")) {
+                    next.add(value);
+                    continue;
+                }
+                String from = entry.getStringOr("ItemId", "");
+                String to = bestiaryTarget(from);
+                if (to == null) {
+                    changed = true;
+                    continue;
+                }
+                if (!to.equals(from)) {
+                    entry.putString("ItemId", to);
+                    changed = true;
+                }
+                next.add(entry);
+            }
+            if (changed) {
+                entityEntry.put("Loot", next);
+                changes++;
+            }
+        });
+    }
+
+    private void bestiaryMonsterEntries(CompoundTag data) {
+        each(data, "Entries", monster -> {
+            if (!monster.contains("EntityId")) return;
+            for (String listKey : List.of("TamingItems", "BreedingItems", "TradingItems")) {
+                if (!(monster.get(listKey) instanceof ListTag list)) continue;
+                var seen = new java.util.HashSet<String>();
+                var next = new ListTag();
+                boolean changed = false;
+                for (Tag value : list) {
+                    if (!(value instanceof CompoundTag entry) || !entry.contains("Item")) {
+                        next.add(value);
+                        continue;
+                    }
+                    String from = entry.getStringOr("Item", "");
+                    String to = bestiaryTarget(from);
+                    if (to == null) {
+                        changed = true;
+                        continue;
+                    }
+                    if (!to.equals(from)) {
+                        entry.putString("Item", to);
+                        changed = true;
+                    }
+                    if (seen.add(to)) next.add(entry);
+                    else changed = true;
+                }
+                if (changed) {
+                    monster.put(listKey, next);
+                    changes++;
+                }
+            }
+        });
+    }
+
+    private void aeOmniCellList(CompoundTag inv, String key) {
+        int before = changes;
+        each(inv, key, entry -> child(entry, "key", this::aeKey));
+        if (before == changes) return;
+        var entries = inv.getListOrEmpty(key);
+        var seen = new LinkedHashMap<CompoundTag, CompoundTag>();
+        var merged = new ListTag();
+        for (Tag value : entries) {
+            if (!(value instanceof CompoundTag entry)) continue;
+            var keyTag = entry.getCompound("key").orElse(null);
+            if (keyTag == null || !keyTag.getStringOr("#t", "").equals("ae2:i")) {
+                merged.add(entry);
+                continue;
+            }
+            var identity = keyTag.copy();
+            if (!identity.contains("components")) identity.put("components", new CompoundTag());
+            var first = seen.putIfAbsent(identity, entry);
+            if (first == null) {
+                merged.add(entry);
+            } else {
+                addOmniAmount(first, entry);
+            }
+        }
+        if (merged.size() != entries.size()) inv.put(key, merged);
+    }
+
+    private static void addOmniAmount(CompoundTag first, CompoundTag second) {
+        Tag left = first.get("amount");
+        Tag right = second.get("amount");
+        if (left instanceof ByteArrayTag leftBytes && right instanceof ByteArrayTag rightBytes) {
+            BigInteger sum = new BigInteger(leftBytes.getAsByteArray()).add(new BigInteger(rightBytes.getAsByteArray()));
+            first.putByteArray("amount", sum.toByteArray());
+        } else {
+            addAmount(first, "amount", amount(second, "amount"));
+        }
+    }
+
+    private void beyondDimensionsStorage(CompoundTag storage) {
+        int before = changes;
+        each(storage, "stacks", entry -> child(entry, "key", key -> {
+            if ("beyonddimensions:stack_type/item".equals(key.getStringOr("type", ""))) {
+                rsItem(key);
+            }
+        }));
+        if (before == changes) return;
+        var entries = storage.getListOrEmpty("stacks");
+        var seen = new LinkedHashMap<CompoundTag, CompoundTag>();
+        var merged = new ListTag();
+        for (Tag value : entries) {
+            if (!(value instanceof CompoundTag entry)) continue;
+            var keyTag = entry.getCompound("key").orElse(null);
+            if (keyTag == null || !"beyonddimensions:stack_type/item".equals(keyTag.getStringOr("type", ""))) {
+                merged.add(entry);
+                continue;
+            }
+            var identity = keyTag.copy();
+            if (!identity.contains("components")) identity.put("components", new CompoundTag());
+            var first = seen.putIfAbsent(identity, entry);
+            if (first == null) {
+                merged.add(entry);
+            } else {
+                addAmount(first, "amount", amount(entry, "amount"));
+            }
+        }
+        if (merged.size() != entries.size()) storage.put("stacks", merged);
     }
 
     private void mekanismFilters(CompoundTag parent, String key) {
@@ -1010,7 +1366,9 @@ public final class MaterialNbt {
             }
             if (compound.contains("#t") && !compound.getStringOr("#t", "").equals("ae2:i")
                     || compound.getStringOr("type", "").equals("refinedstorage:fluid")
-                    || compound.getStringOr("type", "").equals("TAG")) return;
+                    || compound.getStringOr("type", "").equals("TAG")
+                    || (compound.getStringOr("type", "").startsWith("beyonddimensions:stack_type/")
+                        && !compound.getStringOr("type", "").equals("beyonddimensions:stack_type/item"))) return;
             for (String field : compound.keySet()) {
                 if (field.equals("minecraft:custom_data")) {
                     if (remove && compound.get(field) instanceof CompoundTag custom) {

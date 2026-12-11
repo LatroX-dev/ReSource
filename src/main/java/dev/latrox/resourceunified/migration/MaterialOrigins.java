@@ -58,7 +58,9 @@ public final class MaterialOrigins {
         "up", "down", "north", "south", "west", "east", "cable");
     private static final List<String> SLOT_CONTAINER_COMPONENTS = List.of(
         "minecraft:container", "ae2:upgrades", "ae2:exported_patterns", "ae2:crafting_inv",
-        "modularrouters:filter", "laserio:itemstack_handler");
+        "modularrouters:filter", "laserio:itemstack_handler",
+        "travelersbackpack:backpack_container", "travelersbackpack:upgrades",
+        "travelersbackpack:tools_container", "travelersbackpack:starter_upgrades");
 
     private MaterialOrigins() {}
 
@@ -451,6 +453,21 @@ public final class MaterialOrigins {
                         || root.contains("Pos") || root.contains("equipment")) {
                     entity(root, "root");
                 }
+                if (SavedMaterialStacks.isCorpseDeath(root)) {
+                    corpseDeath(root, "death");
+                }
+                if (root.get("data") instanceof ListTag dataList) {
+                    for (int i = 0; i < dataList.size(); i++) {
+                        if (dataList.get(i) instanceof CompoundTag store
+                                && store.contains("info")
+                                && store.get("inventories") instanceof CompoundTag inventories) {
+                            String storeKey = lootrStoreKey(store, i);
+                            for (String playerUuid : new TreeSet<>(inventories.keySet())) {
+                                fixedIndexStackList(inventories, playerUuid, "lootr:" + storeKey + "/" + playerUuid);
+                            }
+                        }
+                    }
+                }
             }
             if (visitDigital()) {
                 root.getCompound("data").ifPresent(data -> {
@@ -547,6 +564,19 @@ public final class MaterialOrigins {
                 .ifPresent(s -> entity(s, prefix + "/ShoulderL:" + s.getStringOr("id", "")));
             node.getCompound("ShoulderEntityRight")
                 .ifPresent(s -> entity(s, prefix + "/ShoulderR:" + s.getStringOr("id", "")));
+            node.getCompound("neoforge:attachments").ifPresent(attachments -> {
+                attachments.getCompound("sophisticatedstorageinmotion:storage_item")
+                    .ifPresent(att -> stackField(att, "storage_item", prefix + "/att:ssim/storage_item"));
+                attachments.getCompound("travelersbackpack:travelers_backpack")
+                    .ifPresent(att -> stackField(att, "Backpack", prefix + "/att:travelersbackpack/Backpack"));
+                attachments.getCompound("curios:inventory")
+                    .ifPresent(curios -> curiosInventory(curios, prefix + "/att:curios:inventory"));
+            });
+            if ("corpse:corpse".equals(id)
+                    || (node.get("Death") instanceof CompoundTag d && SavedMaterialStacks.isCorpseDeath(d))) {
+                node.getCompound("Death").ifPresent(death -> corpseDeath(death, prefix + "/Death"));
+                return;
+            }
             if (!id.startsWith("minecraft:")) return;
             slotTagList(node, "Items", prefix + "/Items");
             for (String key : List.of("SaddleItem", "ArmorItem", "DecorItem", "body_armor_item", "saddle")) {
@@ -608,7 +638,7 @@ public final class MaterialOrigins {
                 }
             } else if (id.equals("pipez:item_pipe") || id.equals("pipez:universal_pipe")) {
                 slotOrGuardedList(node, "Upgrades", prefix + "/Upgrades");
-            } else if (id.startsWith("mekanism:")) {
+            } else if (MaterialNbt.isMekanismNamespace(id)) {
                 mekanismBeItems(node, prefix + "/items");
             } else if (id.equals("modularrouters:modular_router")) {
                 for (String key : List.of("Buffer", "Modules", "Upgrades")) {
@@ -621,8 +651,109 @@ public final class MaterialOrigins {
                         modularOrLaserList(node, key, prefix + "/" + key);
                     }
                 }
+            } else if (id.equals("dankstorage:dock")) {
+                stackField(node, "dank", prefix + "/dank");
+            } else if (id.equals("travelersbackpack:travelers_backpack")) {
+                stackField(node, "Backpack", prefix + "/Backpack");
+            } else if (id.startsWith("framedblocks:")) {
+                for (String camoKey : List.of("camo", "camo_two")) {
+                    node.getCompound(camoKey).flatMap(c -> c.getCompound("state"))
+                        .ifPresent(bs -> onSingleBlockState(bs, prefix + "/" + camoKey + "/state"));
+                }
+            } else if (MaterialNbt.isStandardSlottedItems(node.get("Items"))) {
+                slotTagList(node, "Items", prefix + "/Items");
+            } else if (node.get("Inventory") instanceof CompoundTag inv
+                    && MaterialNbt.isStandardSlottedItems(inv.get("Items"))) {
+                slotTagList(inv, "Items", prefix + "/Inventory/Items");
             }
             node.getCompound("components").ifPresent(c -> components(c, id, prefix));
+        }
+
+        private void corpseDeath(CompoundTag death, String prefix) {
+            for (String field : List.of("MainInventory", "ArmorInventory", "OffHandInventory", "Items")) {
+                slotOrGuardedList(death, field, prefix + "/" + field);
+            }
+            var eqOpt = death.getList("Equipment");
+            if (eqOpt.isEmpty()) return;
+            ListTag list = eqOpt.get();
+            var slotCounts = new HashMap<String, Integer>();
+            for (Tag el : list) {
+                if (el instanceof CompoundTag entry) {
+                    String s = entry.getStringOr("slot", "");
+                    if (!s.isEmpty()) slotCounts.merge(s, 1, Integer::sum);
+                }
+            }
+            for (int i = 0; i < list.size(); i++) {
+                if (!(list.get(i) instanceof CompoundTag entry)) continue;
+                String s = entry.getStringOr("slot", "");
+                String p = (!s.isEmpty() && slotCounts.getOrDefault(s, 0) == 1)
+                    ? prefix + "/Equipment#" + s
+                    : prefix + "/Equipment[" + i + "]";
+                if (entry.contains("item")) stackField(entry, "item", p);
+                else if (entry.contains("id")) visitStack(entry, p, null);
+            }
+        }
+
+        private void curiosInventory(CompoundTag curiosInv, String prefix) {
+            var listOpt = curiosInv.getList("Curios");
+            if (listOpt.isPresent()) {
+                ListTag list = listOpt.get();
+                for (int i = 0; i < list.size(); i++) {
+                    if (!(list.get(i) instanceof CompoundTag record)) continue;
+                    if (record.get("StacksHandler") instanceof CompoundTag handler) {
+                        String slotType = record.getStringOr("Identifier", String.valueOf(i));
+                        curiosStacksHandler(handler, prefix + "/" + slotType);
+                    } else if (record.contains("Stacks") || record.contains("Cosmetics") || record.contains("invalidStacks")) {
+                        String slotType = record.getStringOr("Identifier", String.valueOf(i));
+                        curiosStacksHandler(record, prefix + "/" + slotType);
+                    } else {
+                        for (String slotType : new TreeSet<>(record.keySet())) {
+                            record.getCompound(slotType).ifPresent(handler ->
+                                curiosStacksHandler(handler, prefix + "/" + slotType));
+                        }
+                    }
+                }
+            }
+            slotOrGuardedList(curiosInv, "invalidStacks", prefix + "/invalidStacks");
+        }
+
+        private void curiosStacksHandler(CompoundTag handler, String prefix) {
+            for (String section : List.of("Stacks", "Cosmetics")) {
+                handler.getCompound(section).ifPresent(inv -> {
+                    var listOpt = inv.getList("Items");
+                    if (listOpt.isEmpty()) return;
+                    ListTag list = listOpt.get();
+                    var counts = new HashMap<Integer, Integer>();
+                    for (Tag el : list) {
+                        if (el instanceof CompoundTag entry) {
+                            entry.getInt("Slot").ifPresent(slot -> counts.merge(slot, 1, Integer::sum));
+                        }
+                    }
+                    for (Tag el : list) {
+                        if (!(el instanceof CompoundTag entry)) continue;
+                        var slotOpt = entry.getInt("Slot");
+                        if (slotOpt.isEmpty() || counts.getOrDefault(slotOpt.get(), 0) != 1) continue;
+                        String p = prefix + "/" + section + "#" + slotOpt.get();
+                        if (entry.contains("Stack")) stackField(entry, "Stack", p);
+                        else if (entry.contains("item")) stackField(entry, "item", p);
+                        else if (entry.contains("id")) visitStack(entry, p, null);
+                    }
+                });
+            }
+            slotOrGuardedList(handler, "invalidStacks", prefix + "/invalidStacks");
+        }
+
+        private static String lootrStoreKey(CompoundTag store, int fallbackIndex) {
+            var infoOpt = store.getCompound("info");
+            if (infoOpt.isPresent()) {
+                var uuidOpt = infoOpt.get().getIntArray("uuid");
+                if (uuidOpt.isPresent() && uuidOpt.get().length == 4) {
+                    int[] a = uuidOpt.get();
+                    return Integer.toHexString(a[0]) + "-" + Integer.toHexString(a[1])
+                        + "-" + Integer.toHexString(a[2]) + "-" + Integer.toHexString(a[3]);
+                }
+            }
+            return String.valueOf(fallbackIndex);
         }
 
         private void aeNode(CompoundTag node, String prefix) {
@@ -834,6 +965,35 @@ public final class MaterialOrigins {
             components.getCompound("mekanism:lock").ifPresent(lock -> {
                 if (lock.contains("output")) {
                     stackField(lock, "output", prefix + "/c:mekanism:lock" + tag + "/output");
+                }
+            });
+            components.getCompound("travelersbackpack:slots").ifPresent(tbSlots -> {
+                var memOpt = tbSlots.getList("memory");
+                if (memOpt.isEmpty()) return;
+                ListTag mem = memOpt.get();
+                var counts = new HashMap<Integer, Integer>();
+                for (Tag el : mem) {
+                    if (el instanceof CompoundTag entry) {
+                        entry.getInt("index").ifPresent(idx -> counts.merge(idx, 1, Integer::sum));
+                    }
+                }
+                for (Tag el : mem) {
+                    if (!(el instanceof CompoundTag entry)) continue;
+                    var idxOpt = entry.getInt("index");
+                    if (idxOpt.isPresent() && counts.getOrDefault(idxOpt.get(), 0) == 1) {
+                        stackField(entry, "item", prefix + "/c:travelersbackpack:slots" + tag + "#" + idxOpt.get());
+                    }
+                }
+            });
+            components.getCompound("buildinggadgets2:gadget_blockstate")
+                .ifPresent(bs -> onSingleBlockState(bs, prefix + "/c:bg2_bs" + tag));
+            components.getList("framedblocks:camo_list").ifPresent(list -> {
+                for (int i = 0; i < list.size(); i++) {
+                    if (list.get(i) instanceof CompoundTag camo) {
+                        final int idx = i;
+                        camo.getCompound("state").ifPresent(bs ->
+                            onSingleBlockState(bs, prefix + "/c:fb_camo" + tag + "[" + idx + "]"));
+                    }
                 }
             });
         }

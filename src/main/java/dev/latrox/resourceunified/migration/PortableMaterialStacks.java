@@ -48,6 +48,18 @@ public final class PortableMaterialStacks {
         return changed[0];
     }
 
+    static boolean decodeCorpseDeath(CompoundTag death) {
+        boolean[] changed = {false};
+        SavedMaterialStacks.visitCorpseDeath(death, stack -> changed[0] |= decode(stack));
+        return changed[0];
+    }
+
+    static boolean decodeLootrData(CompoundTag root) {
+        boolean[] changed = {false};
+        SavedMaterialStacks.visitLootrData(root, stack -> changed[0] |= decode(stack));
+        return changed[0];
+    }
+
     public static boolean prepareForPlay(CompoundTag chunk) {
         boolean[] needsSave = {false};
         SavedMaterialStacks.visitContainerItems(chunk, stack -> {

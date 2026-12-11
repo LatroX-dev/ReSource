@@ -295,6 +295,10 @@ final class WorldFiles {
             && path.getParent().endsWith(Path.of("data", "mekanism", "personal_storage"))
             && path.getFileName().toString().endsWith(".dat");
         boolean mekanismInventoryFrequency = "root".equals(key) && isMekanismInventoryFrequencyFile(path);
+        boolean dankStorage = "root".equals(key)
+            && path.endsWith(Path.of("data", "dankstorage", "datas.dat"));
+        boolean corpseDeath = "root".equals(key) && SavedMaterialStacks.isCorpseDeath(root);
+        boolean lootrData = "root".equals(key) && root.get("data") instanceof net.minecraft.nbt.ListTag;
         if (qio) restored |= SavedQioMaterials.visit(root, PortableMaterialStacks::decode);
         if (diskStorage) restored |= SavedRsMaterials.decodeForMigration(root);
         if (functionalEnder) restored |= SavedDrawerAndBackpackMaterials.decodeForMigration(
@@ -317,6 +321,10 @@ final class WorldFiles {
             SavedDrawerAndBackpackMaterials.MEKANISM_PERSONAL_STORAGE_MIGRATION, root);
         if (mekanismInventoryFrequency) restored |= SavedDrawerAndBackpackMaterials.decodeForMigration(
             SavedDrawerAndBackpackMaterials.MEKANISM_INVENTORY_FREQUENCY_MIGRATION, root);
+        if (dankStorage) restored |= SavedDrawerAndBackpackMaterials.decodeForMigration(
+            SavedDrawerAndBackpackMaterials.DANK_STORAGE_DATAS, root);
+        if (corpseDeath) restored |= PortableMaterialStacks.decodeCorpseDeath(root);
+        if (lootrData) restored |= PortableMaterialStacks.decodeLootrData(root);
         // The provenance ledger compares the live item identity, not its portable disk ID.
         // Both the primary player file and vanilla's fallback can later be used at login.
         CompoundTag player = storedPlayer(root, file, key);
@@ -337,6 +345,7 @@ final class WorldFiles {
             MaterialOrigins.capture(root, ledger, capturePlan);
         }
         if (remove && player != null) restored |= SavedMaterialStacks.recoverUnreadablePlayerStacks(player);
+        if (remove && corpseDeath) restored |= SavedMaterialStacks.recoverUnreadableCorpseDeath(root);
         if (remove && diskStorage) restored |= SavedRsMaterials.recoverForRemoval(root);
         if (remove && functionalEnder) restored |= SavedDrawerAndBackpackMaterials.recoverForRemoval(
             SavedDrawerAndBackpackMaterials.FUNCTIONAL_ENDER_STORAGE, root);
@@ -358,6 +367,8 @@ final class WorldFiles {
             SavedDrawerAndBackpackMaterials.MEKANISM_PERSONAL_STORAGE_MIGRATION, root);
         if (remove && mekanismInventoryFrequency) restored |= SavedDrawerAndBackpackMaterials.recoverForRemoval(
             SavedDrawerAndBackpackMaterials.MEKANISM_INVENTORY_FREQUENCY_MIGRATION, root);
+        if (remove && dankStorage) restored |= SavedDrawerAndBackpackMaterials.recoverForRemoval(
+            SavedDrawerAndBackpackMaterials.DANK_STORAGE_DATAS, root);
         if (qio) restored |= MaterialNbt.rewriteQioLookup(root, itemRules, blocks, remove, retiring);
         boolean rewritten = MaterialNbt.rewrite(root, itemRules, blocks, remove, retiring);
         if (restored || rewritten) changed.incrementAndGet();

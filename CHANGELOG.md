@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+- **Corpse, Curios & Backpack Migration:** Added full world-migration support for Corpse death records and corpse entities, Curios worn slots, and Traveler's Backpack (worn, placed, and memory/upgrade slots).
+- **Broader Mod Storage Compatibility:** Added migration support for Dank Storage (saved danks, docks, and oversized stacks), Lootr player chests, AE2 OmniCells, Beyond Dimensions, Trash Cans, Building Gadgets 2, FramedBlocks camos, Refurbished Furniture mail, Araxer's Bestiary drop caches, Mekanism addon machines, and standard modded chests/cabinets (such as Storage Delight and Farmer's Delight).
+
 ## 0.9.3
 
 - **World Migration Progress Screen & Live Logs:** Added a live progress screen (progress bar, current stage, and file/region counters) during automatic world updates, along with periodic progress logs for clients and dedicated servers.

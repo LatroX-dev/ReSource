@@ -44,6 +44,8 @@ public final class SavedDrawerAndBackpackMaterials {
         Identifier.fromNamespaceAndPath("sophisticatedbackpacks", "backpack_templates");
     public static final Identifier SOPHISTICATED_MOUNTED_STORAGE =
         Identifier.fromNamespaceAndPath("sophisticatedcore", "mounted_storage");
+    public static final Identifier DANK_STORAGE_DATAS =
+        Identifier.fromNamespaceAndPath("dankstorage", "datas");
     static final Identifier MEKANISM_PERSONAL_STORAGE_MIGRATION =
         Identifier.fromNamespaceAndPath("mekanism", "personal_storage/migration");
     static final Identifier MEKANISM_INVENTORY_FREQUENCY_MIGRATION =
@@ -52,6 +54,8 @@ public final class SavedDrawerAndBackpackMaterials {
     private static final String FUNCTIONAL_NS = "functionalstorage:";
     private static final String BACKPACK_BE = "sophisticatedbackpacks:backpack";
     private static final String DECORATION_TABLE_BE = "sophisticatedstorage:decoration_table";
+    private static final String DANK_DOCK_BE = "dankstorage:dock";
+    private static final String TRAVELERS_BACKPACK_BE = "travelersbackpack:travelers_backpack";
     private static final Set<String> STORAGE_DRAWER_BES = Set.of(
         "storagedrawers:standard_drawers_1",
         "storagedrawers:standard_drawers_2",
@@ -83,13 +87,15 @@ public final class SavedDrawerAndBackpackMaterials {
             || SOPHISTICATED_SETTINGS_TEMPLATES.equals(id)
             || SOPHISTICATED_BACKPACK_TEMPLATES.equals(id)
             || SOPHISTICATED_MOUNTED_STORAGE.equals(id)
+            || DANK_STORAGE_DATAS.equals(id)
             || isMekanismPersonalStorage(id)
             || isMekanismInventoryFrequency(id);
     }
 
     static boolean supportsBlockEntity(CompoundTag entity) {
         String id = entity.getStringOr("id", "");
-        if (STORAGE_DRAWER_BES.contains(id) || BACKPACK_BE.equals(id) || DECORATION_TABLE_BE.equals(id)) {
+        if (STORAGE_DRAWER_BES.contains(id) || BACKPACK_BE.equals(id) || DECORATION_TABLE_BE.equals(id)
+                || DANK_DOCK_BE.equals(id) || TRAVELERS_BACKPACK_BE.equals(id)) {
             return true;
         }
         return id.startsWith(FUNCTIONAL_NS) && functionalHandler(entity) != null;
@@ -114,6 +120,18 @@ public final class SavedDrawerAndBackpackMaterials {
         }
         if (BACKPACK_BE.equals(id)) {
             if (entity.get("backpackData") instanceof CompoundTag backpackStack && backpackStack.contains("id")) {
+                visitor.accept(backpackStack);
+            }
+            return true;
+        }
+        if (DANK_DOCK_BE.equals(id)) {
+            if (entity.get("dank") instanceof CompoundTag dankStack && dankStack.contains("id")) {
+                visitor.accept(dankStack);
+            }
+            return true;
+        }
+        if (TRAVELERS_BACKPACK_BE.equals(id)) {
+            if (entity.get("Backpack") instanceof CompoundTag backpackStack && backpackStack.contains("id")) {
                 visitor.accept(backpackStack);
             }
             return true;
@@ -499,6 +517,32 @@ public final class SavedDrawerAndBackpackMaterials {
     }
 
     /**
+     * Visits oversized item stacks and ghost filter stacks stored in Dank Storage's
+     * {@code dankstorage:datas} saved data (supporting both {@code data.datas[*].contents} and
+     * legacy {@code data.contents}).
+     */
+    static void visitDankData(CompoundTag data, Consumer<CompoundTag> visitor) {
+        for (Tag entry : data.getListOrEmpty("datas")) {
+            if (entry instanceof CompoundTag record && record.get("contents") instanceof CompoundTag contents) {
+                visitDankContents(contents, visitor);
+            }
+        }
+        if (data.get("contents") instanceof CompoundTag legacyContents) {
+            visitDankContents(legacyContents, visitor);
+        }
+    }
+
+    private static void visitDankContents(CompoundTag contents, Consumer<CompoundTag> visitor) {
+        for (String key : List.of("Items", "GhostItems")) {
+            for (Tag entry : contents.getListOrEmpty(key)) {
+                if (entry instanceof CompoundTag stack && stack.contains("id")) {
+                    visitOversizedStack(stack, visitor);
+                }
+            }
+        }
+    }
+
+    /**
      * Visits Sophisticated Core's {@code RenderData} compound ({@code storageWrapper.renderData} or
      * {@code sophisticatedcore:render_data} component), which mirrors installed upgrade {@code ItemStack}s
      * ({@code upgradeItems}) and displayed item templates ({@code display.displayItems[*].item}).
@@ -573,6 +617,8 @@ public final class SavedDrawerAndBackpackMaterials {
             visitSophisticatedSettingsTemplates(data, stack -> SavedMaterialStacks.visitStack(stack, visitor), null);
         } else if (SOPHISTICATED_BACKPACK_TEMPLATES.equals(id)) {
             visitBackpackTemplates(data, stack -> SavedMaterialStacks.visitStack(stack, visitor), null);
+        } else if (DANK_STORAGE_DATAS.equals(id)) {
+            visitDankData(data, stack -> SavedMaterialStacks.visitStack(stack, visitor));
         } else if (isMekanismPersonalStorage(id)) {
             visitMekanismPersonalStorageData(data, stack -> SavedMaterialStacks.visitStack(stack, visitor));
         } else if (isMekanismInventoryFrequency(id)) {

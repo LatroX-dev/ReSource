@@ -32,6 +32,16 @@ public final class SavedMaterialStacks {
         "sophisticatedstorage:limited_barrel",
         "sophisticatedstorage:shulker_box",
         "sophisticatedstorage:tank");
+    private static final Set<String> STORAGE_DELIGHT_BES = Set.of(
+        "storagedelight:cabinet",
+        "storagedelight:cabinet_variant",
+        "storagedelight:glass_cabinet",
+        "storagedelight:countertop",
+        "storagedelight:drawer",
+        "storagedelight:drawer_door",
+        "storagedelight:drawer_books",
+        "storagedelight:small_drawers",
+        "storagedelight:bookshelf_door");
     private static final Set<String> STACK_FIELDS = Set.of("id", "components", "count", "Slot", "slot");
 
     private SavedMaterialStacks() {}
@@ -48,6 +58,7 @@ public final class SavedMaterialStacks {
             case "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box",
                  "minecraft:decorated_pot", "mekanism:cardboard_box" -> true;
             default -> SOPHISTICATED_STORAGE.contains(id) || IRON_CHESTS.contains(id)
+                || STORAGE_DELIGHT_BES.contains(id)
                 || SavedAeMaterials.supportsDrive(blockEntity)
                 || SavedDrawerAndBackpackMaterials.supportsBlockEntity(blockEntity)
                 || SavedMachineMaterials.supports(blockEntity);
@@ -97,7 +108,7 @@ public final class SavedMaterialStacks {
     static boolean visitModChestSlots(CompoundTag entity, Consumer<CompoundTag> visitor,
                                       BiConsumer<String, CompoundTag> entityVisitor) {
         String id = entity.getStringOr("id", "");
-        if (IRON_CHESTS.contains(id)) {
+        if (IRON_CHESTS.contains(id) || STORAGE_DELIGHT_BES.contains(id)) {
             for (Tag entry : entity.getListOrEmpty("Items")) {
                 if (entry instanceof CompoundTag stack && stack.contains("id")) visitor.accept(stack);
             }
@@ -147,9 +158,9 @@ public final class SavedMaterialStacks {
         if (entity.get("storageHolder") instanceof CompoundTag holder) {
             visitDirectStackField(holder, "storageItem", stackVisitor);
         }
-        if (entity.get("neoforge:attachments") instanceof CompoundTag attachments
-                && attachments.get("sophisticatedstorageinmotion:storage_item") instanceof CompoundTag att) {
-            visitDirectStackField(att, "storage_item", stackVisitor);
+        visitEntityAttachmentsDirect(entity, stackVisitor);
+        if ("corpse:corpse".equals(id) || (entity.get("Death") instanceof CompoundTag death && isCorpseDeath(death))) {
+            if (entity.get("Death") instanceof CompoundTag death) visitCorpseDeathDirect(death, stackVisitor);
         }
         if (entity.get("Offers") instanceof CompoundTag offers) {
             for (Tag entry : offers.getListOrEmpty("Recipes")) {
@@ -304,6 +315,28 @@ public final class SavedMaterialStacks {
                 "sophisticatedstorageinmotion:storage_item")) {
             visitField(components, key, visitor);
         }
+        if (components.get("dankstorage:total_selected") instanceof CompoundTag totalSelected
+                && totalSelected.get("selected") instanceof CompoundTag selected && selected.contains("id")) {
+            SavedDrawerAndBackpackMaterials.visitOversizedStack(selected, nested -> visitStack(nested, visitor));
+        }
+        if (components.get("dankstorage:top_stack") instanceof CompoundTag topStack
+                && topStack.get("stack") instanceof CompoundTag top && top.contains("id")) {
+            SavedDrawerAndBackpackMaterials.visitOversizedStack(top, nested -> visitStack(nested, visitor));
+        }
+        for (String key : List.of(
+                "travelersbackpack:backpack_container",
+                "travelersbackpack:upgrades",
+                "travelersbackpack:tools_container",
+                "travelersbackpack:starter_upgrades")) {
+            for (Tag element : components.getListOrEmpty(key)) {
+                if (element instanceof CompoundTag slot) visitField(slot, "item", visitor);
+            }
+        }
+        if (components.get("travelersbackpack:slots") instanceof CompoundTag tbSlots) {
+            for (Tag element : tbSlots.getListOrEmpty("memory")) {
+                if (element instanceof CompoundTag entry) visitField(entry, "item", visitor);
+            }
+        }
     }
 
     private static void visitList(Tag value, Consumer<CompoundTag> visitor) {
@@ -362,6 +395,12 @@ public final class SavedMaterialStacks {
     static boolean recoverUnreadablePlayerStacks(CompoundTag player) {
         boolean[] changed = {false};
         visitPlayerInventory(player, stack -> changed[0] |= recoverUnreadableStack(stack));
+        return changed[0];
+    }
+
+    static boolean recoverUnreadableCorpseDeath(CompoundTag death) {
+        boolean[] changed = {false};
+        visitCorpseDeath(death, stack -> changed[0] |= recoverUnreadableStack(stack));
         return changed[0];
     }
 
@@ -499,6 +538,8 @@ public final class SavedMaterialStacks {
         Consumer<CompoundTag> visitor = stack -> changed[0] |= unwrapStackForRemoval(stack);
         visitContainerItems(root, visitor);
         visitEntityInventory(root, visitor);
+        if (isCorpseDeath(root)) visitCorpseDeath(root, visitor);
+        visitLootrData(root, visitor);
         for (Tag entry : root.getListOrEmpty("entities")) {
             if (entry instanceof CompoundTag entity) visitEntityInventory(entity, visitor);
         }
@@ -514,18 +555,158 @@ public final class SavedMaterialStacks {
         return changed[0];
     }
 
+    static boolean isCorpseDeath(CompoundTag node) {
+        return node.contains("MainInventory")
+            || node.contains("ArmorInventory")
+            || node.contains("OffHandInventory")
+            || (node.contains("Equipment") && (node.contains("PlayerUuid") || node.contains("Timestamp") || node.contains("Items")));
+    }
+
+    static void visitCorpseDeath(CompoundTag death, Consumer<CompoundTag> visitor) {
+        for (String field : List.of("MainInventory", "ArmorInventory", "OffHandInventory", "Items")) {
+            visitList(death.get(field), visitor);
+        }
+        for (Tag entry : death.getListOrEmpty("Equipment")) {
+            if (entry instanceof CompoundTag slot) {
+                if (slot.contains("item")) visitField(slot, "item", visitor);
+                else if (slot.contains("id")) visitStack(slot, visitor);
+            }
+        }
+    }
+
+    private static void visitCorpseDeathDirect(CompoundTag death, Consumer<CompoundTag> stackVisitor) {
+        for (String field : List.of("MainInventory", "ArmorInventory", "OffHandInventory", "Items")) {
+            visitDirectStackList(death.get(field), stackVisitor);
+        }
+        for (Tag entry : death.getListOrEmpty("Equipment")) {
+            if (entry instanceof CompoundTag slot) {
+                if (slot.contains("item")) visitDirectStackField(slot, "item", stackVisitor);
+                else if (slot.contains("id")) stackVisitor.accept(slot);
+            }
+        }
+    }
+
+    static void visitLootrData(CompoundTag root, Consumer<CompoundTag> visitor) {
+        if (!(root.get("data") instanceof ListTag stores)) return;
+        for (Tag entry : stores) {
+            if (entry instanceof CompoundTag store
+                    && store.contains("info")
+                    && store.get("inventories") instanceof CompoundTag inventories) {
+                for (String playerUuid : inventories.keySet()) {
+                    visitList(inventories.get(playerUuid), visitor);
+                }
+            }
+        }
+    }
+
     static void visitPlayerInventory(CompoundTag entity, Consumer<CompoundTag> visitor) {
         visitList(entity.get("Inventory"), visitor);
         visitList(entity.get("EnderItems"), visitor);
         var equipment = entity.getCompoundOrEmpty("equipment");
         for (String key : Set.of("mainhand", "offhand", "head", "chest", "legs", "feet", "body", "saddle"))
             visitField(equipment, key, visitor);
+        visitEntityAttachments(entity, visitor);
+    }
+
+    private static void visitEntityAttachments(CompoundTag entity, Consumer<CompoundTag> visitor) {
+        if (!(entity.get("neoforge:attachments") instanceof CompoundTag attachments)) return;
+        if (attachments.get("curios:inventory") instanceof CompoundTag curiosInv) {
+            visitCuriosInventory(curiosInv, visitor);
+        }
+        if (attachments.get("travelersbackpack:travelers_backpack") instanceof CompoundTag tb) {
+            visitField(tb, "Backpack", visitor);
+        }
+        if (attachments.get("sophisticatedstorageinmotion:storage_item") instanceof CompoundTag ssim) {
+            visitField(ssim, "storage_item", visitor);
+        }
+    }
+
+    private static void visitEntityAttachmentsDirect(CompoundTag entity, Consumer<CompoundTag> stackVisitor) {
+        if (!(entity.get("neoforge:attachments") instanceof CompoundTag attachments)) return;
+        if (attachments.get("curios:inventory") instanceof CompoundTag curiosInv) {
+            visitCuriosInventoryDirect(curiosInv, stackVisitor);
+        }
+        if (attachments.get("travelersbackpack:travelers_backpack") instanceof CompoundTag tb) {
+            visitDirectStackField(tb, "Backpack", stackVisitor);
+        }
+        if (attachments.get("sophisticatedstorageinmotion:storage_item") instanceof CompoundTag ssim) {
+            visitDirectStackField(ssim, "storage_item", stackVisitor);
+        }
+    }
+
+    private static void visitCuriosInventory(CompoundTag curiosInv, Consumer<CompoundTag> visitor) {
+        for (Tag entry : curiosInv.getListOrEmpty("Curios")) {
+            if (!(entry instanceof CompoundTag record)) continue;
+            if (record.get("StacksHandler") instanceof CompoundTag handler) {
+                visitCuriosStacksHandler(handler, visitor);
+            } else if (record.contains("Stacks") || record.contains("Cosmetics") || record.contains("invalidStacks")) {
+                visitCuriosStacksHandler(record, visitor);
+            } else {
+                for (String slotType : record.keySet()) {
+                    if (record.get(slotType) instanceof CompoundTag handler) {
+                        visitCuriosStacksHandler(handler, visitor);
+                    }
+                }
+            }
+        }
+        visitList(curiosInv.get("invalidStacks"), visitor);
+    }
+
+    private static void visitCuriosStacksHandler(CompoundTag handler, Consumer<CompoundTag> visitor) {
+        for (String section : List.of("Stacks", "Cosmetics")) {
+            if (handler.get(section) instanceof CompoundTag inv) {
+                for (Tag item : inv.getListOrEmpty("Items")) {
+                    if (item instanceof CompoundTag slot) {
+                        if (slot.contains("Stack")) visitField(slot, "Stack", visitor);
+                        else if (slot.contains("item")) visitField(slot, "item", visitor);
+                        else if (slot.contains("id")) visitStack(slot, visitor);
+                    }
+                }
+            }
+        }
+        visitList(handler.get("invalidStacks"), visitor);
+    }
+
+    private static void visitCuriosInventoryDirect(CompoundTag curiosInv, Consumer<CompoundTag> stackVisitor) {
+        for (Tag entry : curiosInv.getListOrEmpty("Curios")) {
+            if (!(entry instanceof CompoundTag record)) continue;
+            if (record.get("StacksHandler") instanceof CompoundTag handler) {
+                visitCuriosStacksHandlerDirect(handler, stackVisitor);
+            } else if (record.contains("Stacks") || record.contains("Cosmetics") || record.contains("invalidStacks")) {
+                visitCuriosStacksHandlerDirect(record, stackVisitor);
+            } else {
+                for (String slotType : record.keySet()) {
+                    if (record.get(slotType) instanceof CompoundTag handler) {
+                        visitCuriosStacksHandlerDirect(handler, stackVisitor);
+                    }
+                }
+            }
+        }
+        visitDirectStackList(curiosInv.get("invalidStacks"), stackVisitor);
+    }
+
+    private static void visitCuriosStacksHandlerDirect(CompoundTag handler, Consumer<CompoundTag> stackVisitor) {
+        for (String section : List.of("Stacks", "Cosmetics")) {
+            if (handler.get(section) instanceof CompoundTag inv) {
+                for (Tag item : inv.getListOrEmpty("Items")) {
+                    if (item instanceof CompoundTag slot) {
+                        if (slot.contains("Stack")) visitDirectStackField(slot, "Stack", stackVisitor);
+                        else if (slot.contains("item")) visitDirectStackField(slot, "item", stackVisitor);
+                        else if (slot.contains("id")) stackVisitor.accept(slot);
+                    }
+                }
+            }
+        }
+        visitDirectStackList(handler.get("invalidStacks"), stackVisitor);
     }
 
     private static void visitEntityInventory(CompoundTag entity, Consumer<CompoundTag> visitor) {
         visitPlayerInventory(entity, visitor);
-        if (entity.getStringOr("id", "").startsWith("minecraft:")) visitList(entity.get("Items"), visitor);
         var id = entity.getStringOr("id", "");
+        if ("corpse:corpse".equals(id) || (entity.get("Death") instanceof CompoundTag d && isCorpseDeath(d))) {
+            if (entity.get("Death") instanceof CompoundTag death) visitCorpseDeath(death, visitor);
+        }
+        if (id.startsWith("minecraft:")) visitList(entity.get("Items"), visitor);
         if (id.equals("minecraft:item") || id.equals("minecraft:item_frame") || id.equals("minecraft:glow_item_frame"))
             visitField(entity, "Item", visitor);
         for (Tag entry : entity.getListOrEmpty("Passengers")) {

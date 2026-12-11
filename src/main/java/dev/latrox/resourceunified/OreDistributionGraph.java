@@ -20,7 +20,8 @@ public final class OreDistributionGraph {
         BIASED_TO_BOTTOM,
         VERY_BIASED_TO_BOTTOM,
         CONSTANT,
-        SURFACE
+        SURFACE,
+        SAMPLED
     }
 
     public enum HostLayer {
@@ -36,8 +37,29 @@ public final class OreDistributionGraph {
         int plateau,
         int inner,
         double weight,
-        HostLayer hostLayer
-    ) {}
+        HostLayer hostLayer,
+        double[] sampledPmf
+    ) {
+        public FeatureContribution {
+            sampledPmf = sampledPmf == null ? null : sampledPmf.clone();
+        }
+
+        public FeatureContribution(Shape shape, int minY, int maxY, int plateau, int inner,
+                                   double weight, HostLayer hostLayer) {
+            this(shape, minY, maxY, plateau, inner, weight, hostLayer, null);
+        }
+
+        public static FeatureContribution sampled(int minY, double[] pmf, double weight, HostLayer hostLayer) {
+            int len = pmf == null ? 0 : pmf.length;
+            int maxY = len > 0 ? minY + len - 1 : minY;
+            return new FeatureContribution(Shape.SAMPLED, minY, maxY, 0, 1, weight, hostLayer, pmf);
+        }
+
+        @Override
+        public double[] sampledPmf() {
+            return sampledPmf == null ? null : sampledPmf.clone();
+        }
+    }
 
     public record ComputedCurve(
         int effectiveMinY,
@@ -60,39 +82,36 @@ public final class OreDistributionGraph {
                 worldMinY, worldMaxInclusive, new byte[0]);
         }
 
-        double[] density = new double[height];
+        double[] weighted = new double[height];
+        double[] unweighted = new double[height];
         for (FeatureContribution c : contributions) {
             if (c.weight() <= 0.0) continue;
             if (c.shape() == Shape.SURFACE) {
-                addSurfaceDistribution(density, worldMinY, worldMaxInclusive, c.weight());
+                addSurfaceDistribution(weighted, unweighted, worldMinY, worldMaxInclusive, c.weight(), c.hostLayer());
                 continue;
             }
             int lo = Math.min(c.minY(), c.maxY());
             int hi = Math.max(c.minY(), c.maxY());
-            double[] pmf = heightPmf(c.shape(), lo, hi, c.plateau(), c.inner());
+            double[] pmf = c.shape() == Shape.SAMPLED
+                ? normalizedSampledPmf(c.sampledPmf())
+                : heightPmf(c.shape(), lo, hi, c.plateau(), c.inner());
             if (pmf.length == 0) continue;
-
-            // Check whether Overworld stone/deepslate host weighting leaves any positive density.
-            // If a pack explicitly forces a stone ore into negative Y (or vice versa), fall back to unweighted.
-            boolean applyHost = false;
-            if (c.hostLayer() != HostLayer.ANY) {
-                double weightedTotal = 0.0;
-                for (int k = 0; k < pmf.length; k++) {
-                    int y = lo + k;
-                    if (y < worldMinY || y > worldMaxInclusive) continue;
-                    weightedTotal += pmf[k] * hostFactor(c.hostLayer(), y);
-                }
-                applyHost = weightedTotal > EPSILON;
-            }
 
             for (int k = 0; k < pmf.length; k++) {
                 int y = lo + k;
                 if (y < worldMinY || y > worldMaxInclusive) continue;
-                double factor = applyHost ? hostFactor(c.hostLayer(), y) : 1.0;
-                density[y - worldMinY] += c.weight() * pmf[k] * factor;
+                double base = c.weight() * pmf[k];
+                if (base <= 0.0) continue;
+                weighted[y - worldMinY] += base * hostFactor(c.hostLayer(), y);
+                unweighted[y - worldMinY] += base;
             }
         }
 
+        // Only fall back to unweighted density if the entire combined ore has zero density
+        // in its Overworld host rock (e.g. a pack explicitly overrides a stone ore into negative Y).
+        // Never fall back per-contribution, so high-altitude mountain features that also list
+        // deepslate_ore_replaceables cannot inject phantom peaks into deepslate ore graphs.
+        double[] density = weighted;
         int effMin = Integer.MAX_VALUE;
         int effMax = Integer.MIN_VALUE;
         double maxDensity = 0.0;
@@ -103,6 +122,21 @@ public final class OreDistributionGraph {
                 if (y < effMin) effMin = y;
                 if (y > effMax) effMax = y;
                 if (d > maxDensity) maxDensity = d;
+            }
+        }
+        if (effMin > effMax || maxDensity <= EPSILON) {
+            density = unweighted;
+            effMin = Integer.MAX_VALUE;
+            effMax = Integer.MIN_VALUE;
+            maxDensity = 0.0;
+            for (int i = 0; i < height; i++) {
+                double d = density[i];
+                if (d > EPSILON) {
+                    int y = worldMinY + i;
+                    if (y < effMin) effMin = y;
+                    if (y > effMax) effMax = y;
+                    if (d > maxDensity) maxDensity = d;
+                }
             }
         }
         if (effMin > effMax || maxDensity <= EPSILON) {
@@ -155,7 +189,7 @@ public final class OreDistributionGraph {
         double[] pmf = new double[range];
         switch (shape) {
             case CONSTANT -> pmf[0] = 1.0;
-            case UNIFORM, SURFACE -> Arrays.fill(pmf, 1.0 / range);
+            case UNIFORM, SURFACE, SAMPLED -> Arrays.fill(pmf, 1.0 / range);
             case TRAPEZOID -> {
                 int p = Math.max(0, Math.min(plateau, span));
                 if (p >= span) {
@@ -214,7 +248,80 @@ public final class OreDistributionGraph {
         return pmf;
     }
 
-    private static void addSurfaceDistribution(double[] density, int worldMinY, int worldMaxInclusive, double weight) {
+    private static double[] normalizedSampledPmf(double[] raw) {
+        if (raw == null || raw.length == 0) return new double[0];
+        double sum = 0.0;
+        for (double v : raw) {
+            if (v > 0.0) sum += v;
+        }
+        if (sum <= EPSILON) return new double[0];
+        double[] out = new double[raw.length];
+        for (int i = 0; i < raw.length; i++) {
+            out[i] = raw[i] > 0.0 ? raw[i] / sum : 0.0;
+        }
+        return out;
+    }
+
+    /** Clamps a sampled PMF starting at {@code baseMinY} to {@code [clampMinY, clampMaxY]} and renormalizes. */
+    public static double[] sliceSampledPmf(int baseMinY, double[] basePmf, int clampMinY, int clampMaxY) {
+        if (basePmf == null || basePmf.length == 0 || clampMinY > clampMaxY) return new double[0];
+        int baseMaxY = baseMinY + basePmf.length - 1;
+        int lo = Math.max(baseMinY, clampMinY);
+        int hi = Math.min(baseMaxY, clampMaxY);
+        if (lo > hi) return new double[0];
+        double[] sliced = new double[hi - lo + 1];
+        double sum = 0.0;
+        for (int y = lo; y <= hi; y++) {
+            double v = basePmf[y - baseMinY];
+            if (v > 0.0) {
+                sliced[y - lo] = v;
+                sum += v;
+            }
+        }
+        if (sum <= EPSILON) return new double[0];
+        for (int i = 0; i < sliced.length; i++) {
+            sliced[i] /= sum;
+        }
+        return sliced;
+    }
+
+    /** Applies one boundary-preserving 3-tap binomial smooth (exact on uniform & linear slopes) and normalizes. */
+    public static double[] smoothSampledPmf(double[] raw) {
+        double[] norm = normalizedSampledPmf(raw);
+        if (norm.length < 5) return norm;
+        double[] out = new double[norm.length];
+        out[0] = 0.75 * norm[0] + 0.25 * norm[1];
+        for (int i = 1; i < norm.length - 1; i++) {
+            out[i] = 0.25 * norm[i - 1] + 0.50 * norm[i] + 0.25 * norm[i + 1];
+        }
+        out[norm.length - 1] = 0.25 * norm[norm.length - 2] + 0.75 * norm[norm.length - 1];
+        return normalizedSampledPmf(out);
+    }
+
+    /** Classifies a normalized sampled PMF into a concise display shape label. */
+    public static String classifySampledShape(int minY, double[] pmf) {
+        if (pmf == null || pmf.length <= 1) return "constant";
+        double maxP = 0.0;
+        int peakIdx = 0;
+        for (int i = 0; i < pmf.length; i++) {
+            if (pmf[i] > maxP) {
+                maxP = pmf[i];
+                peakIdx = i;
+            }
+        }
+        double meanP = 1.0 / pmf.length;
+        if (maxP <= meanP * 1.30) {
+            return "uniform";
+        }
+        if (peakIdx <= Math.max(1, pmf.length / 8) && pmf[0] >= maxP * 0.75) {
+            return "biased";
+        }
+        return "trapezoid";
+    }
+
+    private static void addSurfaceDistribution(double[] weighted, double[] unweighted,
+                                               int worldMinY, int worldMaxInclusive,
+                                               double weight, HostLayer hostLayer) {
         // Approximate Overworld surface terrain / riverbed heights around sea level (Y 62..68).
         int center = Math.max(worldMinY, Math.min(worldMaxInclusive, 64));
         int lo = Math.max(worldMinY, center - 10);
@@ -229,7 +336,9 @@ public final class OreDistributionGraph {
         }
         if (sum <= EPSILON) return;
         for (int y = lo; y <= hi; y++) {
-            density[y - worldMinY] += weight * (raw[y - lo] / sum);
+            double base = weight * (raw[y - lo] / sum);
+            weighted[y - worldMinY] += base * hostFactor(hostLayer, y);
+            unweighted[y - worldMinY] += base;
         }
     }
 

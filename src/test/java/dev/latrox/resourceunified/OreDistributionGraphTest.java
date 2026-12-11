@@ -91,6 +91,64 @@ class OreDistributionGraphTest {
     }
 
     @Test
+    void hostFallbackIsWholeOreNeverPerContributionSoMountainVeinsCannotPolluteDeepslate() {
+        // Real multi-mod scenario: a deepslate ore has one genuine deep vein (-64..16) plus
+        // two high-altitude stone/mountain veins (25..80 and 80..318) that happen to include
+        // a deepslate_ore_replaceables target in their OreConfiguration.
+        var deepVein = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.UNIFORM, -64, 16, 0, 1, 20.0, OreDistributionGraph.HostLayer.OVERWORLD_DEEPSLATE);
+        var upperStoneVein = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.TRAPEZOID, 25, 80, 0, 1, 150.0, OreDistributionGraph.HostLayer.OVERWORLD_DEEPSLATE);
+        var mountainVein = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.TRAPEZOID, 80, 318, 0, 1, 300.0, OreDistributionGraph.HostLayer.OVERWORLD_DEEPSLATE);
+
+        var deepCurve = OreDistributionGraph.compute(List.of(deepVein, upperStoneVein, mountainVein), -64, 320);
+        assertEquals(-64, deepCurve.effectiveMinY());
+        assertEquals(7, deepCurve.effectiveMaxY(), "Mountain veins above Y=7 must never leak into deepslate curves");
+        assertTrue(deepCurve.peakMaxY() <= 7, "Peak must remain inside deepslate band, got " + deepCurve.peakMaxY());
+        assertTrue(deepCurve.plotMaxY() <= 16, "Plot axis should stay focused on deepslate, got " + deepCurve.plotMaxY());
+
+        // Symmetric check for stone ore with a real upper vein and a deep-only vein (-64..-48).
+        var shallowStone = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.TRAPEZOID, -16, 48, 0, 1, 30.0, OreDistributionGraph.HostLayer.OVERWORLD_STONE);
+        var deepOnly = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.UNIFORM, -64, -48, 0, 1, 200.0, OreDistributionGraph.HostLayer.OVERWORLD_STONE);
+
+        var stoneCurve = OreDistributionGraph.compute(List.of(shallowStone, deepOnly), -64, 320);
+        assertEquals(0, stoneCurve.effectiveMinY(), "Deep-only veins below Y=0 must never leak into stone curves");
+        assertEquals(48, stoneCurve.effectiveMaxY());
+        assertTrue(stoneCurve.peakMinY() >= 0);
+    }
+
+    @Test
+    void sampledPmfSmoothsClampsClassifiesAndComputesAccurateCurve() {
+        double[] rawTriangle = OreDistributionGraph.heightPmf(
+            OreDistributionGraph.Shape.TRAPEZOID, -32, 60, 0, 1);
+        double[] smoothed = OreDistributionGraph.smoothSampledPmf(rawTriangle);
+        assertEquals(rawTriangle.length, smoothed.length);
+        assertEquals("trapezoid", OreDistributionGraph.classifySampledShape(-32, smoothed));
+
+        // Clamp to Y >= 0 and verify renormalization and peak preservation.
+        double[] clamped = OreDistributionGraph.sliceSampledPmf(-32, smoothed, 0, 60);
+        assertEquals(61, clamped.length);
+        double sum = 0.0;
+        for (double v : clamped) sum += v;
+        assertEquals(1.0, sum, 1e-9);
+
+        var sampledContribution = OreDistributionGraph.FeatureContribution.sampled(
+            0, clamped, 50.0, OreDistributionGraph.HostLayer.OVERWORLD_STONE);
+        var curve = OreDistributionGraph.compute(List.of(sampledContribution), -64, 320);
+        assertEquals(0, curve.effectiveMinY());
+        assertEquals(60, curve.effectiveMaxY());
+        assertTrue(curve.peakMinY() >= 10 && curve.peakMaxY() <= 20,
+            "Sampled triangle peak should stay around Y=14, got " + curve.peakMinY() + ".." + curve.peakMaxY());
+
+        double[] uniform = OreDistributionGraph.heightPmf(OreDistributionGraph.Shape.UNIFORM, -64, 0, 0, 1);
+        assertEquals("uniform", OreDistributionGraph.classifySampledShape(-64, OreDistributionGraph.smoothSampledPmf(uniform)));
+        assertEquals("constant", OreDistributionGraph.classifySampledShape(12, new double[] { 1.0 }));
+    }
+
+    @Test
     void multiVeinCombinationCapturesDominantPeakAndFullSpan() {
         var mainVein = new OreDistributionGraph.FeatureContribution(
             OreDistributionGraph.Shape.TRAPEZOID, -16, 80, 0, 1, 120.0, OreDistributionGraph.HostLayer.ANY);

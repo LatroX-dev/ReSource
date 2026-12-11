@@ -114,7 +114,7 @@ public final class OreGenerationGraphRenderer {
             graphics.text(font, ellipsize(font, dimLabel, maxW), 0, 5, 0xFF2B2B2B, false);
         }
 
-        graphics.text(font, ellipsize(font, entry.summary(), maxW), 0, 15, 0xFF5A5A5A, false);
+        graphics.text(font, fitSummary(font, entry.summary(), maxW), 0, 15, 0xFF5A5A5A, false);
     }
 
     /**
@@ -419,6 +419,27 @@ public final class OreGenerationGraphRenderer {
         int g = Math.max(0, Math.min(255, Math.round((gf + m) * 255.0f)));
         int b = Math.max(0, Math.min(255, Math.round((bf + m) * 255.0f)));
         return (r << 16) | (g << 8) | b;
+    }
+
+    /** Fits the summary line into {@code maxWidth}, keeping any trailing {@code · x...} multiplier readable. */
+    public static String fitSummary(Font font, String summary, int maxWidth) {
+        if (font.width(summary) <= maxWidth) {
+            return summary;
+        }
+        String compact = summary.replace(" features", " veins").replace(" feature", " vein");
+        if (font.width(compact) <= maxWidth) {
+            return compact;
+        }
+        int multIdx = compact.lastIndexOf(" · x");
+        if (multIdx > 0) {
+            String prefix = compact.substring(0, multIdx);
+            String suffix = compact.substring(multIdx);
+            int suffixW = font.width(suffix);
+            if (suffixW + 16 < maxWidth) {
+                return ellipsize(font, prefix, maxWidth - suffixW) + suffix;
+            }
+        }
+        return ellipsize(font, compact, maxWidth);
     }
 
     public static String ellipsize(Font font, String text, int maxWidth) {

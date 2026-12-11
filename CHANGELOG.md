@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.6
+
+- **More Accurate Ore Generation Graphs:** Fixed high-altitude veins (above `Y = 7`) leaking into Overworld deepslate ore graphs (and deep veins leaking into stone ore graphs) when a mod lists both rock types on the same feature.
+- **Better Modded Height Curves:** Added generic sampling for custom mod height and count providers (such as Mekanism's configurable ores) so their real peaks and Y-bands appear instead of flat full-world bars.
+- **Readable Worldgen Multipliers:** Prevented `worldgen.json` rate multipliers (such as `x1.25`) from being cut off in the Ore Generation header.
+
 ## 0.9.5
 
 - **Ore Generation Graph (EMI & JEI):** Added an interactive height-distribution graph to Ore Generation pages showing spawn density across Y-levels, optimal mining depth, deepslate boundary, and hover details.

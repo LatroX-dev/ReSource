@@ -50,8 +50,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
 import net.minecraft.world.level.levelgen.feature.configurations.ReplaceBlockConfiguration;
+import net.minecraft.world.level.levelgen.placement.CountPlacement;
+import net.minecraft.world.level.levelgen.placement.HeightRangePlacement;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.placement.PlacementContext;
+import net.minecraft.world.level.levelgen.placement.PlacementModifier;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.conditions.ConditionalOps;
 import net.neoforged.neoforge.common.conditions.ICondition;
@@ -634,6 +637,15 @@ public final class NativeOrePlacements {
             boolean multiplierModified = false;
             final Set<String> shapes = new java.util.TreeSet<>();
             final List<OreDistributionGraph.FeatureContribution> contributions = new ArrayList<>();
+
+            int fallbackMinY = Integer.MAX_VALUE;
+            int fallbackMaxY = Integer.MIN_VALUE;
+            int fallbackVeins = 0;
+            double fallbackMultiplier = 1.0;
+            boolean fallbackMultiplierModified = false;
+            boolean fallbackExplicitOverride = false;
+            final Set<String> fallbackShapes = new java.util.TreeSet<>();
+            final List<OreDistributionGraph.FeatureContribution> fallbackContributions = new ArrayList<>();
         }
         var byOreDim = new java.util.HashMap<OreDimKey, Accumulator>();
         var ops = server.registryAccess().createSerializationContext(JsonOps.INSTANCE);
@@ -680,79 +692,117 @@ public final class NativeOrePlacements {
                         int baseInner = 1;
                         String baseShapeLabel = "uniform";
                         OreDistributionGraph.Shape baseShape = OreDistributionGraph.Shape.UNIFORM;
+                        double[] baseSampledPmf = null;
                         double triesPerChunk = 1.0;
                         var placementJson = PlacedFeature.DIRECT_CODEC.encodeStart(ops, placed).result();
                         if (placementJson.isPresent() && placementJson.get().isJsonObject()
                                 && placementJson.get().getAsJsonObject().get("placement") instanceof JsonArray mods) {
-                            for (var modEl : mods) {
-                                var mod = object(modEl);
+                            for (int modIdx = 0; modIdx < mods.size(); modIdx++) {
+                                var mod = object(mods.get(modIdx));
                                 if (mod == null) continue;
                                 String modType = idText(mod, "type");
                                 if (modType.equals("minecraft:height_range")) {
                                     var height = object(mod.get("height"));
                                     if (height != null) {
                                         String hType = idText(height, "type");
-                                        switch (hType) {
+                                        boolean standardHeight = switch (hType) {
                                             case "minecraft:trapezoid" -> {
                                                 baseShape = OreDistributionGraph.Shape.TRAPEZOID;
                                                 baseShapeLabel = "trapezoid";
+                                                baseSampledPmf = null;
                                                 if (height.has("plateau") && height.get("plateau").isJsonPrimitive()) {
                                                     basePlateau = Math.max(0, height.get("plateau").getAsInt());
                                                 }
+                                                yield true;
                                             }
                                             case "minecraft:biased_to_bottom" -> {
                                                 baseShape = OreDistributionGraph.Shape.BIASED_TO_BOTTOM;
                                                 baseShapeLabel = "biased";
+                                                baseSampledPmf = null;
                                                 if (height.has("inner") && height.get("inner").isJsonPrimitive()) {
                                                     baseInner = Math.max(1, height.get("inner").getAsInt());
                                                 }
+                                                yield true;
                                             }
                                             case "minecraft:very_biased_to_bottom" -> {
                                                 baseShape = OreDistributionGraph.Shape.VERY_BIASED_TO_BOTTOM;
                                                 baseShapeLabel = "biased";
+                                                baseSampledPmf = null;
                                                 if (height.has("inner") && height.get("inner").isJsonPrimitive()) {
                                                     baseInner = Math.max(1, height.get("inner").getAsInt());
                                                 }
+                                                yield true;
                                             }
                                             case "minecraft:constant" -> {
                                                 baseShape = OreDistributionGraph.Shape.CONSTANT;
                                                 baseShapeLabel = "constant";
+                                                baseSampledPmf = null;
                                                 Integer val = parseVerticalAnchor(height.get("value"), worldMinY, worldMaxY);
                                                 if (val != null) {
                                                     baseMinY = val;
                                                     baseMaxY = val;
                                                 }
+                                                yield true;
                                             }
-                                            default -> {
+                                            case "", "minecraft:uniform" -> {
                                                 baseShape = OreDistributionGraph.Shape.UNIFORM;
                                                 baseShapeLabel = "uniform";
+                                                baseSampledPmf = null;
+                                                yield true;
+                                            }
+                                            default -> false;
+                                        };
+                                        if (standardHeight) {
+                                            Integer lo = parseVerticalAnchor(height.get("min_inclusive"), worldMinY, worldMaxY);
+                                            Integer hi = parseVerticalAnchor(height.get("max_inclusive"), worldMinY, worldMaxY);
+                                            if (lo != null) baseMinY = lo;
+                                            if (hi != null) baseMaxY = hi;
+                                        } else {
+                                            SampledHeight sampled = sampleCustomHeightRange(level, placed, modIdx, worldMinY, worldMaxY);
+                                            if (sampled != null) {
+                                                baseMinY = sampled.minY();
+                                                baseMaxY = sampled.maxY();
+                                                baseShape = OreDistributionGraph.Shape.SAMPLED;
+                                                baseShapeLabel = sampled.shapeLabel();
+                                                baseSampledPmf = sampled.pmf();
+                                            } else {
+                                                baseShape = OreDistributionGraph.Shape.UNIFORM;
+                                                baseShapeLabel = "uniform";
+                                                baseSampledPmf = null;
                                             }
                                         }
-                                        Integer lo = parseVerticalAnchor(height.get("min_inclusive"), worldMinY, worldMaxY);
-                                        Integer hi = parseVerticalAnchor(height.get("max_inclusive"), worldMinY, worldMaxY);
-                                        if (lo != null) baseMinY = lo;
-                                        if (hi != null) baseMaxY = hi;
                                     }
                                 } else if (modType.equals("minecraft:heightmap")) {
                                     baseShape = OreDistributionGraph.Shape.SURFACE;
                                     baseShapeLabel = "surface";
+                                    baseSampledPmf = null;
                                 } else if (modType.equals("minecraft:count")) {
-                                    triesPerChunk *= Math.max(0.0, parseExpectedInt(mod.get("count"), 1.0));
+                                    double expected = parseExpectedInt(mod.get("count"), Double.NaN);
+                                    if (Double.isNaN(expected)) {
+                                        expected = sampleCustomCount(level, placed, modIdx);
+                                    }
+                                    triesPerChunk *= Math.max(0.0, expected);
                                 } else if (modType.equals("minecraft:rarity_filter")) {
                                     if (mod.has("chance") && mod.get("chance").isJsonPrimitive()) {
                                         int chance = mod.get("chance").getAsInt();
                                         if (chance > 0) triesPerChunk /= chance;
                                     }
                                 } else if (modType.equals("minecraft:count_on_every_layer")) {
-                                    triesPerChunk *= Math.max(0.0, parseExpectedInt(mod.get("count"), 1.0)) * 4.0;
+                                    double expected = parseExpectedInt(mod.get("count"), Double.NaN);
+                                    if (Double.isNaN(expected)) {
+                                        expected = sampleCustomCount(level, placed, modIdx);
+                                    }
+                                    triesPerChunk *= Math.max(0.0, expected) * 4.0;
                                 }
                             }
                         }
+                        if (triesPerChunk <= 0.0) continue;
                         if (baseMinY > baseMaxY) { int t = baseMinY; baseMinY = baseMaxY; baseMaxY = t; }
                         for (var oreEntry : placedOres.entrySet()) {
                             Identifier ore = oreEntry.getKey();
                             List<PlacedOreTarget> targets = oreEntry.getValue();
                             boolean countedVein = false;
+                            boolean countedFallbackVein = false;
                             double targetShare = 1.0 / Math.max(1, targets.size());
                             for (PlacedOreTarget target : targets) {
                                 WorldgenConfig.EffectiveSetting wg = target.wg();
@@ -762,6 +812,7 @@ public final class NativeOrePlacements {
                                 int inner = baseInner;
                                 String shapeLabel = baseShapeLabel;
                                 OreDistributionGraph.Shape shape = baseShape;
+                                double[] sampledPmf = baseSampledPmf;
                                 if (wg.minY() != null && wg.maxY() != null) {
                                     minY = Math.max(worldMinY, wg.minY());
                                     maxY = Math.min(worldMaxY - 1, wg.maxY());
@@ -769,28 +820,61 @@ public final class NativeOrePlacements {
                                     shapeLabel = "uniform";
                                     plateau = 0;
                                     inner = 1;
-                                } else {
+                                    sampledPmf = null;
+                                } else if (wg.minY() != null || wg.maxY() != null) {
                                     if (wg.minY() != null) minY = Math.max(minY, wg.minY());
                                     if (wg.maxY() != null) maxY = Math.min(maxY, wg.maxY());
+                                    if (shape == OreDistributionGraph.Shape.SAMPLED && sampledPmf != null) {
+                                        sampledPmf = OreDistributionGraph.sliceSampledPmf(baseMinY, baseSampledPmf, minY, maxY);
+                                        if (sampledPmf.length == 0) continue;
+                                        maxY = minY + sampledPmf.length - 1;
+                                    }
                                 }
                                 if (minY > maxY) continue;
+                                boolean hostCompatible = switch (target.hostLayer()) {
+                                    case ANY -> true;
+                                    case OVERWORLD_STONE -> maxY >= 0;
+                                    case OVERWORLD_DEEPSLATE -> minY <= 7;
+                                };
+                                boolean explicitYOverride = wg.minY() != null || wg.maxY() != null;
                                 var acc = byOreDim.computeIfAbsent(new OreDimKey(ore, dimId), k -> new Accumulator());
                                 acc.worldMinY = worldMinY;
                                 acc.worldMaxY = worldMaxY;
-                                acc.minY = Math.min(acc.minY, minY);
-                                acc.maxY = Math.max(acc.maxY, maxY);
-                                if (!countedVein) {
-                                    acc.veins++;
-                                    countedVein = true;
-                                }
-                                acc.shapes.add(shapeLabel);
-                                if (Math.abs(wg.countMultiplier() - 1.0) > 1e-9) {
-                                    acc.multiplier = wg.countMultiplier();
-                                    acc.multiplierModified = true;
-                                }
                                 double weight = Math.max(0.01, triesPerChunk * target.veinSize() * wg.countMultiplier() * targetShare);
-                                acc.contributions.add(new OreDistributionGraph.FeatureContribution(
-                                    shape, minY, maxY, plateau, inner, weight, target.hostLayer()));
+                                var contribution = shape == OreDistributionGraph.Shape.SAMPLED
+                                    ? OreDistributionGraph.FeatureContribution.sampled(minY, sampledPmf, weight, target.hostLayer())
+                                    : new OreDistributionGraph.FeatureContribution(
+                                        shape, minY, maxY, plateau, inner, weight, target.hostLayer());
+                                if (hostCompatible) {
+                                    acc.minY = Math.min(acc.minY, minY);
+                                    acc.maxY = Math.max(acc.maxY, maxY);
+                                    if (!countedVein) {
+                                        acc.veins++;
+                                        countedVein = true;
+                                    }
+                                    acc.shapes.add(shapeLabel);
+                                    if (Math.abs(wg.countMultiplier() - 1.0) > 1e-9) {
+                                        acc.multiplier = wg.countMultiplier();
+                                        acc.multiplierModified = true;
+                                    }
+                                    acc.contributions.add(contribution);
+                                } else {
+                                    acc.fallbackMinY = Math.min(acc.fallbackMinY, minY);
+                                    acc.fallbackMaxY = Math.max(acc.fallbackMaxY, maxY);
+                                    if (!countedFallbackVein) {
+                                        acc.fallbackVeins++;
+                                        countedFallbackVein = true;
+                                    }
+                                    acc.fallbackShapes.add(shapeLabel);
+                                    if (Math.abs(wg.countMultiplier() - 1.0) > 1e-9) {
+                                        acc.fallbackMultiplier = wg.countMultiplier();
+                                        acc.fallbackMultiplierModified = true;
+                                    }
+                                    if (explicitYOverride) {
+                                        acc.fallbackExplicitOverride = true;
+                                    }
+                                    acc.fallbackContributions.add(contribution);
+                                }
                             }
                         }
                     }
@@ -802,22 +886,37 @@ public final class NativeOrePlacements {
         var dropCache = new HashMap<Identifier, Identifier>();
         var entries = new ArrayList<OreGenEntry>(byOreDim.size());
         for (var e : byOreDim.entrySet()) {
+            Accumulator acc = e.getValue();
+            boolean usePrimary = !acc.contributions.isEmpty();
+            if (!usePrimary && (!acc.fallbackExplicitOverride || acc.fallbackContributions.isEmpty())) {
+                // Skip Overworld ore entries whose every feature lies completely outside their host rock
+                // (e.g. a mountain-only feature that also listed deepslate_ore_replaceables).
+                continue;
+            }
+            List<OreDistributionGraph.FeatureContribution> activeContributions = usePrimary
+                ? acc.contributions : acc.fallbackContributions;
+            int activeVeins = usePrimary ? acc.veins : acc.fallbackVeins;
+            Set<String> activeShapes = usePrimary ? acc.shapes : acc.fallbackShapes;
+            int activeMinY = usePrimary ? acc.minY : acc.fallbackMinY;
+            int activeMaxY = usePrimary ? acc.maxY : acc.fallbackMaxY;
+            boolean activeMultMod = usePrimary ? acc.multiplierModified : acc.fallbackMultiplierModified;
+            double activeMult = usePrimary ? acc.multiplier : acc.fallbackMultiplier;
+
             Identifier ore = e.getKey().ore();
             Identifier drop = dropCache.computeIfAbsent(ore, id -> {
                 var drops = NativeMiningDrops.includeDrops(server, Set.of(id));
                 Identifier raw = drops.stream().filter(d -> !d.equals(id)).sorted().findFirst().orElse(id);
                 return replacements.getOrDefault(raw, raw);
             });
-            Accumulator acc = e.getValue();
             OreDistributionGraph.ComputedCurve curve = OreDistributionGraph.compute(
-                acc.contributions, acc.worldMinY, acc.worldMaxY);
-            int displayMinY = curve.densityBins().length > 0 ? curve.effectiveMinY() : acc.minY;
-            int displayMaxY = curve.densityBins().length > 0 ? curve.effectiveMaxY() : acc.maxY;
-            String dist = String.join("/", acc.shapes);
-            String multSuffix = acc.multiplierModified
-                ? String.format(java.util.Locale.ROOT, " · x%.2f", acc.multiplier).replaceAll("\\.?0+$", "")
+                activeContributions, acc.worldMinY, acc.worldMaxY);
+            int displayMinY = curve.densityBins().length > 0 ? curve.effectiveMinY() : activeMinY;
+            int displayMaxY = curve.densityBins().length > 0 ? curve.effectiveMaxY() : activeMaxY;
+            String dist = String.join("/", activeShapes);
+            String multSuffix = activeMultMod
+                ? String.format(java.util.Locale.ROOT, " · x%.2f", activeMult).replaceAll("\\.?0+$", "")
                 : "";
-            String summary = acc.veins + (acc.veins == 1 ? " feature" : " features")
+            String summary = activeVeins + (activeVeins == 1 ? " feature" : " features")
                 + " · Y " + displayMinY + ".." + displayMaxY + multSuffix;
             entries.add(new OreGenEntry(
                 ore, drop, e.getKey().dimension(),
@@ -827,6 +926,79 @@ public final class NativeOrePlacements {
         entries.sort(java.util.Comparator.comparing((OreGenEntry o) -> o.oreBlock().toString())
             .thenComparing(o -> o.dimension().toString()));
         return List.copyOf(entries);
+    }
+
+    private record SampledHeight(int minY, int maxY, double[] pmf, String shapeLabel) {}
+
+    private static final int CUSTOM_HEIGHT_SAMPLES = 16384;
+    private static final int CUSTOM_COUNT_SAMPLES = 32;
+
+    /** Deterministically samples any mod's custom HeightProvider via vanilla PlacementModifier API. */
+    private static SampledHeight sampleCustomHeightRange(ServerLevel level, PlacedFeature placed,
+                                                         int modIdx, int worldMinY, int worldMaxY) {
+        HeightRangePlacement hrp = findModifier(placed.placement(), modIdx, HeightRangePlacement.class);
+        if (hrp == null) return null;
+        int height = worldMaxY - worldMinY;
+        if (height <= 0) return null;
+        try {
+            var ctx = new PlacementContext(level, level.getChunkSource().getGenerator(), Optional.of(placed));
+            var rng = RandomSource.create(0x5253_4F52_45L);
+            int[] counts = new int[height];
+            int total = 0;
+            int lo = Integer.MAX_VALUE;
+            int hi = Integer.MIN_VALUE;
+            for (int i = 0; i < CUSTOM_HEIGHT_SAMPLES; i++) {
+                var posOpt = hrp.getPositions(ctx, rng, BlockPos.ZERO).findFirst();
+                if (posOpt.isEmpty()) continue;
+                int y = posOpt.get().getY();
+                // Discard out-of-bounds samples (just like chunk generation does) instead of clamping
+                // them onto worldMinY / worldMaxY - 1, which would create artificial edge spikes.
+                if (y < worldMinY || y >= worldMaxY) continue;
+                counts[y - worldMinY]++;
+                total++;
+                if (y < lo) lo = y;
+                if (y > hi) hi = y;
+            }
+            if (total == 0 || lo > hi) return null;
+            double[] rawPmf = new double[hi - lo + 1];
+            for (int y = lo; y <= hi; y++) {
+                rawPmf[y - lo] = counts[y - worldMinY] / (double) total;
+            }
+            double[] pmf = OreDistributionGraph.smoothSampledPmf(rawPmf);
+            String label = OreDistributionGraph.classifySampledShape(lo, pmf);
+            return new SampledHeight(lo, hi, pmf, label);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /** Deterministically samples any mod's custom CountPlacement IntProvider via vanilla PlacementModifier API. */
+    private static double sampleCustomCount(ServerLevel level, PlacedFeature placed, int modIdx) {
+        CountPlacement cp = findModifier(placed.placement(), modIdx, CountPlacement.class);
+        if (cp == null) return 1.0;
+        try {
+            var ctx = new PlacementContext(level, level.getChunkSource().getGenerator(), Optional.of(placed));
+            var rng = RandomSource.create(0x5253_434E_54L);
+            long total = 0;
+            for (int i = 0; i < CUSTOM_COUNT_SAMPLES; i++) {
+                total += cp.getPositions(ctx, rng, BlockPos.ZERO).count();
+            }
+            return total / (double) CUSTOM_COUNT_SAMPLES;
+        } catch (RuntimeException ignored) {
+            return 1.0;
+        }
+    }
+
+    private static <T extends PlacementModifier> T findModifier(List<PlacementModifier> modifiers, int preferredIdx, Class<T> type) {
+        if (preferredIdx >= 0 && preferredIdx < modifiers.size() && type.isInstance(modifiers.get(preferredIdx))) {
+            return type.cast(modifiers.get(preferredIdx));
+        }
+        for (PlacementModifier modifier : modifiers) {
+            if (type.isInstance(modifier)) {
+                return type.cast(modifier);
+            }
+        }
+        return null;
     }
 
     private static OreDistributionGraph.HostLayer resolveHostLayer(boolean isOverworld, Identifier oreId, JsonObject predicate) {

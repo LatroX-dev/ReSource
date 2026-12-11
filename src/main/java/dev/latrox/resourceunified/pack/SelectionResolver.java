@@ -109,6 +109,13 @@ public final class SelectionResolver {
         default int maxStackSize(Identifier itemId) {
             return Item.DEFAULT_MAX_STACK_SIZE;
         }
+
+        default @Nullable Boolean isRegistered(Identifier registryId, Identifier valueId) {
+            if ("minecraft".equals(registryId.getNamespace()) && "item".equals(registryId.getPath())) {
+                return itemExists(valueId);
+            }
+            return null;
+        }
     }
 
     private SelectionResolver() {}
@@ -124,6 +131,15 @@ public final class SelectionResolver {
             @Override
             public boolean itemExists(Identifier itemId) {
                 return BuiltInRegistries.ITEM.containsKey(itemId);
+            }
+
+            @Override
+            public @Nullable Boolean isRegistered(Identifier registryId, Identifier valueId) {
+                if ("minecraft".equals(registryId.getNamespace()) && "item".equals(registryId.getPath())) {
+                    return itemExists(valueId);
+                }
+                var reg = BuiltInRegistries.REGISTRY.getValue(registryId);
+                return reg != null ? reg.containsKey(valueId) : null;
             }
 
             @Override

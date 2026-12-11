@@ -3,6 +3,7 @@ package dev.latrox.resourceunified.compat.jei;
 import dev.latrox.resourceunified.NativeOrePlacements;
 import dev.latrox.resourceunified.OreAvailability;
 import dev.latrox.resourceunified.ReSource;
+import dev.latrox.resourceunified.client.OreGenerationGraphRenderer;
 import dev.latrox.resourceunified.pack.PackGameplayHooks;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -13,6 +14,7 @@ import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
+import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.helpers.IGuiHelper;
@@ -26,8 +28,6 @@ import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.runtime.IJeiRuntime;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
@@ -338,8 +338,8 @@ public final class ReSourceJeiPlugin implements IModPlugin {
     }
 
     private static final class OreGenJeiCategory implements IRecipeCategory<NativeOrePlacements.OreGenEntry> {
-        private static final int WIDTH = 180;
-        private static final int HEIGHT = 44;
+        private static final int WIDTH = OreGenerationGraphRenderer.PANEL_WIDTH;
+        private static final int HEIGHT = OreGenerationGraphRenderer.PANEL_HEIGHT;
 
         private final Component title = Component.translatable("jei.category.resourceunified.ore_generation");
         private final IDrawable icon;
@@ -402,45 +402,21 @@ public final class ReSourceJeiPlugin implements IModPlugin {
         @Override
         public void draw(NativeOrePlacements.OreGenEntry entry, IRecipeSlotsView slotsView,
                          GuiGraphicsExtractor guiGraphics, double mouseX, double mouseY) {
-            Font font = Minecraft.getInstance().font;
             Item oreItem = BuiltInRegistries.ITEM.get(entry.oreBlock()).map(Holder.Reference::value).orElse(null);
             Item dropItem = BuiltInRegistries.ITEM.get(entry.dropItem()).map(Holder.Reference::value).orElse(oreItem);
-            int textX = (oreItem == null || dropItem == oreItem) ? 26 : 48;
-            int textMax = WIDTH - textX - 4;
-            guiGraphics.text(font, ellipsize(font, formatDimension(entry.dimension()), textMax), textX, 5, 0xFF3F3F3F, false);
-            guiGraphics.text(font,
-                ellipsize(font, "Y " + entry.minY() + " .. " + entry.maxY() + " (" + entry.distribution() + ")", textMax),
-                textX, 16, 0xFF555555, false);
-            guiGraphics.text(font, ellipsize(font, entry.summary(), WIDTH - 8), 4, 30, 0xFF666666, false);
+            boolean hasDropSlot = oreItem != null && dropItem != oreItem;
+            OreGenerationGraphRenderer.renderFull(
+                guiGraphics, entry, hasDropSlot, (int) Math.floor(mouseX), (int) Math.floor(mouseY));
         }
 
-        private static String ellipsize(Font font, String text, int maxWidth) {
-            if (font.width(text) <= maxWidth) {
-                return text;
+        @Override
+        public void getTooltip(ITooltipBuilder tooltip, NativeOrePlacements.OreGenEntry entry,
+                               IRecipeSlotsView slotsView, double mouseX, double mouseY) {
+            List<Component> lines = OreGenerationGraphRenderer.tooltipLines(
+                entry, (int) Math.floor(mouseX), (int) Math.floor(mouseY));
+            if (!lines.isEmpty()) {
+                tooltip.addAll(lines);
             }
-            int ellipsisWidth = font.width("...");
-            if (maxWidth <= ellipsisWidth) {
-                return "...";
-            }
-            return font.plainSubstrByWidth(text, maxWidth - ellipsisWidth) + "...";
-        }
-
-        private static String formatDimension(Identifier dim) {
-            return switch (dim.toString()) {
-                case "minecraft:overworld" -> "Overworld";
-                case "minecraft:the_nether" -> "The Nether";
-                case "minecraft:the_end" -> "The End";
-                default -> {
-                    String[] parts = dim.getPath().split("[_/]");
-                    StringBuilder out = new StringBuilder();
-                    for (String p : parts) {
-                        if (p.isEmpty()) continue;
-                        if (!out.isEmpty()) out.append(' ');
-                        out.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
-                    }
-                    yield out.isEmpty() ? dim.toString() : out.toString();
-                }
-            };
         }
     }
 }

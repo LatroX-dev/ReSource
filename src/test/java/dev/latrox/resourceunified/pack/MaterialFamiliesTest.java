@@ -79,4 +79,29 @@ class MaterialFamiliesTest {
             PackConfig.setActive(prev);
         }
     }
+
+    @Test
+    void mergePrimaryOwnersUnitesRawAndRefinedProviders() {
+        var raw = java.util.Map.of("iridium", Set.of("ftbic"), "tin", Set.of("mekanism"));
+        var refined = java.util.Map.of(
+            "iridium", Set.of("ftbic", "infinity_nexus_mod"),
+            "steel", Set.of("mekanism", "oritech"));
+        var merged = MaterialFamilies.mergePrimaryOwners(raw, refined);
+
+        assertEquals(Set.of("ftbic", "infinity_nexus_mod"), merged.get("iridium"));
+        assertTrue(MaterialFamilies.isShared(merged.get("iridium"), PackConfig.DEFAULT));
+        assertEquals(Set.of("mekanism"), merged.get("tin"));
+        assertEquals(Set.of("mekanism", "oritech"), merged.get("steel"));
+    }
+
+    @Test
+    void isOreFormDistinguishesOresAndDepositsFromDerivedForms() {
+        assertTrue(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:tin_ore")));
+        assertTrue(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:deepslate_tin_ore")));
+        assertTrue(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:salt_deposit")));
+        assertFalse(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:copper_dust")));
+        assertFalse(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:copper_plate")));
+        assertFalse(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:charcoal_block")));
+        assertFalse(MaterialFamilies.isOreForm(net.minecraft.resources.Identifier.parse("resourceunified:silicon_block")));
+    }
 }

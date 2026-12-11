@@ -130,7 +130,7 @@ public final class OreAvailability {
     }
 
     private static void registerPayload(RegisterPayloadHandlersEvent event) {
-        event.registrar("4").optional().playToClient(Snapshot.TYPE, Snapshot.CODEC,
+        event.registrar("5").optional().playToClient(Snapshot.TYPE, Snapshot.CODEC,
             (snapshot, context) -> updateClient(
                 Set.copyOf(snapshot.items()),
                 Set.copyOf(snapshot.active()),
@@ -175,6 +175,14 @@ public final class OreAvailability {
         CreativeTabCacheAccess.resourceunified$invalidate(null);
     }
 
+    static void encodeOreGenEntry(ByteBuf buf, NativeOrePlacements.OreGenEntry entry) {
+        Snapshot.ORE_GEN_ENTRY.encode(buf, entry);
+    }
+
+    static NativeOrePlacements.OreGenEntry decodeOreGenEntry(ByteBuf buf) {
+        return Snapshot.ORE_GEN_ENTRY.decode(buf);
+    }
+
     private record Snapshot(List<Identifier> items, List<Identifier> active,
                             Map<Identifier, Identifier> replacements,
                             List<NativeOrePlacements.OreGenEntry> worldgen)
@@ -183,6 +191,7 @@ public final class OreAvailability {
         static final StreamCodec<ByteBuf, List<Identifier>> IDS = Identifier.STREAM_CODEC.apply(ByteBufCodecs.list());
         static final StreamCodec<ByteBuf, Map<Identifier, Identifier>> REPLACEMENTS =
             ByteBufCodecs.map(java.util.LinkedHashMap::new, Identifier.STREAM_CODEC, Identifier.STREAM_CODEC);
+        static final StreamCodec<ByteBuf, byte[]> DENSITY_BINS = ByteBufCodecs.byteArray(256);
         static final StreamCodec<ByteBuf, NativeOrePlacements.OreGenEntry> ORE_GEN_ENTRY = new StreamCodec<>() {
             @Override
             public NativeOrePlacements.OreGenEntry decode(ByteBuf buf) {
@@ -193,7 +202,14 @@ public final class OreAvailability {
                 int maxY = ByteBufCodecs.VAR_INT.decode(buf);
                 String dist = ByteBufCodecs.STRING_UTF8.decode(buf);
                 String summary = ByteBufCodecs.STRING_UTF8.decode(buf);
-                return new NativeOrePlacements.OreGenEntry(ore, drop, dim, minY, maxY, dist, summary);
+                int plotMinY = ByteBufCodecs.VAR_INT.decode(buf);
+                int plotMaxY = ByteBufCodecs.VAR_INT.decode(buf);
+                int peakMinY = ByteBufCodecs.VAR_INT.decode(buf);
+                int peakMaxY = ByteBufCodecs.VAR_INT.decode(buf);
+                byte[] densityBins = DENSITY_BINS.decode(buf);
+                return new NativeOrePlacements.OreGenEntry(
+                    ore, drop, dim, minY, maxY, dist, summary,
+                    plotMinY, plotMaxY, peakMinY, peakMaxY, densityBins);
             }
 
             @Override
@@ -205,6 +221,11 @@ public final class OreAvailability {
                 ByteBufCodecs.VAR_INT.encode(buf, entry.maxY());
                 ByteBufCodecs.STRING_UTF8.encode(buf, entry.distribution());
                 ByteBufCodecs.STRING_UTF8.encode(buf, entry.summary());
+                ByteBufCodecs.VAR_INT.encode(buf, entry.plotMinY());
+                ByteBufCodecs.VAR_INT.encode(buf, entry.plotMaxY());
+                ByteBufCodecs.VAR_INT.encode(buf, entry.peakMinY());
+                ByteBufCodecs.VAR_INT.encode(buf, entry.peakMaxY());
+                DENSITY_BINS.encode(buf, entry.densityBins());
             }
         };
         static final StreamCodec<ByteBuf, List<NativeOrePlacements.OreGenEntry>> WORLDGEN =

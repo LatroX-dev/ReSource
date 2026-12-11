@@ -50,7 +50,8 @@ final class MaterialRecipeIngredients {
         "immersiveengineering:sawmill", "immersiveengineering:squeezer", "immersiveengineering:alloy", "immersiveengineering:arc_furnace",
         "thermal:pulverizer", "thermal:press", "thermal:smelter", "thermal:sawmill", "thermal:centrifuge",
         "thermal:crystallizer", "thermal:chiller", "thermal:crucible", "thermal:pyrolyzer",
-        "industrialforegoing:dissolution_chamber", "pneumaticcraft:pressure_chamber"
+        "industrialforegoing:dissolution_chamber", "pneumaticcraft:pressure_chamber",
+        "rematter:preparation", "rematter:energy_upgrade_shaped"
     );
 
     private final Map<Identifier, Identifier> replacements = new HashMap<>();
@@ -105,7 +106,7 @@ final class MaterialRecipeIngredients {
         }
         changed |= switch (type) {
             case "minecraft:crafting_shaped", "mekanism:mek_data", "enderio:shaped_entity_storage",
-                 "create:mechanical_crafting" -> {
+                 "create:mechanical_crafting", "rematter:energy_upgrade_shaped" -> {
                 boolean keysChanged = false;
                 if (recipe.get("key") instanceof JsonObject keys) {
                     for (String key : List.copyOf(keys.keySet())) keysChanged |= expandField(keys, key);
@@ -183,6 +184,8 @@ final class MaterialRecipeIngredients {
             case "mekanism:reaction", "mekanism:painting", "mekanism:nucleosynthesizing", "mekanism:purifying",
                  "mekanism:compressing", "mekanism:injecting", "mekanism:metallurgic_infusing", "mekmm:planting" ->
                 expandCounted(recipe.get("item_input"));
+            case "rematter:preparation" -> expandField(recipe, "primary")
+                | expandField(recipe, "secondary") | expandField(recipe, "tertiary");
             default -> false;
         };
         return changed;

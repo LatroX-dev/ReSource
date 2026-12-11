@@ -29,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 public final class MaterialFamilies {
     private static final Set<String> IGNORED = Set.of(ReSource.ID, "jaopca", "almostunified");
     private static final Map<Identifier, String> FORMS = new HashMap<>();
+    private static final Set<Identifier> ORE_FORMS = new HashSet<>();
     private static final List<String> FAMILIES;
 
     static {
@@ -39,7 +40,11 @@ public final class MaterialFamilies {
                 var fields = line.split("\\t");
                 String material = fields[1].equals("storage_blocks") && fields[2].startsWith("raw_")
                     ? fields[2].substring(4) : fields[2];
-                FORMS.put(Identifier.parse(fields[3]), material);
+                Identifier formId = Identifier.parse(fields[3]);
+                FORMS.put(formId, material);
+                if (fields[1].equals("ores")) {
+                    ORE_FORMS.add(formId);
+                }
                 names.add(material);
             }
         } catch (IOException error) { throw new ExceptionInInitializerError(error); }
@@ -87,10 +92,27 @@ public final class MaterialFamilies {
         collect(Registries.ITEM, BuiltInRegistries.ITEM, lookups, context, "raw_materials", raw);
         collect(Registries.ITEM, BuiltInRegistries.ITEM, lookups, context, "ingots", refined);
         collect(Registries.ITEM, BuiltInRegistries.ITEM, lookups, context, "gems", refined);
-        var result = new HashMap<String, Set<String>>();
-        refined.forEach((family, owners) -> result.put(family, Set.copyOf(owners)));
-        raw.forEach((family, owners) -> result.put(family, Set.copyOf(owners)));
+        return mergePrimaryOwners(raw, refined);
+    }
+
+    static Map<String, Set<String>> mergePrimaryOwners(Map<String, Set<String>> raw,
+                                                       Map<String, Set<String>> refined) {
+        var merged = new HashMap<String, Set<String>>();
+        refined.forEach((family, owners) -> merged.computeIfAbsent(family, ignored -> new HashSet<>()).addAll(owners));
+        raw.forEach((family, owners) -> merged.computeIfAbsent(family, ignored -> new HashSet<>()).addAll(owners));
+        var result = new HashMap<String, Set<String>>(merged.size());
+        merged.forEach((family, owners) -> result.put(family, Set.copyOf(owners)));
         return Map.copyOf(result);
+    }
+
+    public static boolean isOreForm(Identifier localForm) {
+        if (!localForm.getNamespace().equals(ReSource.ID)) return false;
+        if (ORE_FORMS.contains(localForm)) return true;
+        return localForm.getPath().endsWith("_ore");
+    }
+
+    public static boolean isIgnoredProvider(String namespace) {
+        return IGNORED.contains(namespace);
     }
 
     static Map<String, Set<String>> ingotOwners(ICondition.IContext context) {

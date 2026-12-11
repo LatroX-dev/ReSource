@@ -52,6 +52,13 @@ public final class MaterialCandidates {
         "crystals", List.of("crystal"), "shards", List.of("shard"), "dirty_dusts", List.of("dirty_dust"),
         "enriched", List.of("enriched"), "gems", List.of("gem", "processing_gem"),
         "clusters", List.of("arcane_cluster"));
+    /**
+     * Items whose tag stoichiometry differs from the standard 1:1 ratio of their common tag
+     * (e.g. Ender IO powdered ender pearl yields 9 per pearl instead of 1 per pearl) and must
+     * never be automatically merged with 1:1 counterparts.
+     */
+    private static final Set<Identifier> NON_STANDARD_RATIO_ITEMS = Set.of(
+        Identifier.fromNamespaceAndPath("enderio", "powdered_ender_pearl"));
     private boolean isProtected(Identifier id) {
         return config.isProtectedMod(id.getNamespace());
     }
@@ -67,6 +74,7 @@ public final class MaterialCandidates {
     private final Map<Identifier, Identifier> configuredOwners = new HashMap<>();
     private final Map<Identifier, Set<Identifier>> claims = new HashMap<>();
     private final Set<Identifier> externalOwner = new HashSet<>();
+    private final Set<Identifier> vanillaTagForms = new HashSet<>();
     private final Map<Identifier, Identifier> preferredOwner = new HashMap<>();
 
     private final Set<Identifier> managedForms = new HashSet<>();
@@ -158,8 +166,10 @@ public final class MaterialCandidates {
             Identifier destination = target;
             boolean singleOreOverride = singleOrePaths.contains(target.getPath())
                 && MaterialFamilies.isUnifiableOreFamily(owners, config);
-            boolean shared = singleOreOverride || MaterialFamilies.isShared(owners, config);
-            if (!shared || (!singleOreOverride && target.getPath().endsWith("_ingot") && sources.size() == 1)) {
+            boolean sharedForm = !singleOreOverride && !vanillaTagForms.contains(target)
+                && isSharedDerivedForm(target, sources, config);
+            boolean shared = singleOreOverride || MaterialFamilies.isShared(owners, config) || sharedForm;
+            if (!shared || (!singleOreOverride && !sharedForm && target.getPath().endsWith("_ingot") && sources.size() == 1)) {
                 var nativeSources = sources.stream().filter(s -> owners.contains(s.getNamespace())).toList();
                 if (nativeSources.size() == 1) destination = nativeSources.getFirst();
                 else if (sources.size() == 1) destination = sources.getFirst();
@@ -258,8 +268,13 @@ public final class MaterialCandidates {
                     externalOwner.add(target);
                     if (owners.size() == 1) preferredOwner.put(target, owners.iterator().next());
                 }
+                boolean hasVanillaMember = !ore && members.stream().anyMatch(m -> "minecraft".equals(m.getNamespace()));
+                if (hasVanillaMember) {
+                    vanillaTagForms.add(target);
+                }
                 for (Identifier source : members) {
                     if (source.getNamespace().equals(ReSource.ID)) continue;
+                    if (!ore && NON_STANDARD_RATIO_ITEMS.contains(source)) continue;
                     if (ore ? !explicitOreOrHost(source, target, material)
                             : !matchesForm(source.getPath(), material, form)
                               && !(Set.of("ingot", "raw", "gem").contains(form)
@@ -403,11 +418,125 @@ public final class MaterialCandidates {
             case "block" -> name.equals(material) || (material.startsWith("raw_")
                 && name.equals(material.substring(4) + "_raw_block"));
             case "gem" -> name.equals(material) || name.equals(material + "_crystal");
-            case "dust" -> name.equals(material) || name.equals("powdered_" + material);
+            case "dust" -> name.equals(material)
+                || name.equals("powdered_" + material)
+                || name.equals(material + "_powder")
+                || name.equals("powder_" + material)
+                || (material.equals("lapis") && (name.equals("lapis_lazuli_dust")
+                    || name.equals("dust_lapis_lazuli")
+                    || name.equals("powdered_lapis_lazuli")
+                    || name.equals("lapis_lazuli_powder")))
+                || (material.equals("wood") && (name.equals("sawdust") || name.equals("saw_dust")));
             case "plate" -> name.equals(material + "_sheet");
             case "small_clump" -> name.equals("small_" + material + "_clump");
             default -> false;
         };
+    }
+
+    /**
+     * Returns whether a non-ore derived form has at least two independent unprotected,
+     * non-vanilla provider mods among {@code sources} and no vanilla ({@code minecraft:}) item.
+     */
+    public static boolean isSharedDerivedForm(Identifier target, Collection<Identifier> sources, PackConfig config) {
+        return isSharedDerivedForm(target, sources, config, Set.of());
+    }
+
+    public static boolean isSharedDerivedForm(Identifier target, Collection<Identifier> sources,
+                                              PackConfig config, Set<String> retiring) {
+        if (MaterialFamilies.isOreForm(target)) {
+            return false;
+        }
+        Set<String> providers = new HashSet<>();
+        for (Identifier source : sources) {
+            String ns = source.getNamespace();
+            if ("minecraft".equals(ns)) {
+                return false;
+            }
+            if (NON_STANDARD_RATIO_ITEMS.contains(source)
+                    || MaterialFamilies.isIgnoredProvider(ns)
+                    || config.isProtectedMod(ns)
+                    || retiring.contains(ns)) {
+                continue;
+            }
+            providers.add(ns);
+        }
+        return providers.size() >= 2;
+    }
+
+    /**
+     * Finds non-ore {@code resourceunified:*} derived forms that are shared across at least two
+     * independent unprotected non-vanilla provider mods in pending {@code c:} material tags.
+     */
+    public static Set<Identifier> sharedDerivedTagTargets(ICondition.IContext context, Registry<Item> items,
+                                                          PackConfig config) {
+        Set<Identifier> preserved = new HashSet<>();
+        var preserveTag = TagKey.create(Registries.ITEM, local("preserve_native_materials"));
+        for (var holder : context.getTag(preserveTag)) {
+            preserved.add(items.getKey(holder.value()));
+        }
+        Set<Identifier> active = new HashSet<>();
+        for (var entry : items.entrySet()) {
+            Identifier target = entry.getKey().identifier();
+            if (!target.getNamespace().equals(ReSource.ID) || MaterialFamilies.isOreForm(target)) {
+                continue;
+            }
+            String path = target.getPath();
+            for (var formEntry : FORMS.entrySet()) {
+                String category = formEntry.getKey();
+                String form = formEntry.getValue();
+                if ("ore".equals(form)) continue;
+                String material = extractCanonicalMaterial(path, form);
+                if (material == null) continue;
+                var tag = TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", category + "/" + material));
+                var members = context.getTag(tag);
+                if (members.isEmpty()) continue;
+                boolean containsTarget = false;
+                boolean hasVanillaMember = false;
+                List<Identifier> sources = new ArrayList<>();
+                Set<String> seenNamespaces = new HashSet<>();
+                boolean ambiguousProvider = false;
+                for (var holder : members) {
+                    Identifier member = items.getKey(holder.value());
+                    if (member.equals(target)) {
+                        containsTarget = true;
+                        continue;
+                    }
+                    if ("minecraft".equals(member.getNamespace())) {
+                        hasVanillaMember = true;
+                        break;
+                    }
+                    if (member.getNamespace().equals(ReSource.ID) || preserved.contains(member)
+                            || NON_STANDARD_RATIO_ITEMS.contains(member)) {
+                        continue;
+                    }
+                    if (!matchesForm(member.getPath(), material, form)
+                            && !(Set.of("ingot", "raw", "gem").contains(form)
+                                 && MaterialFamilies.compatibleTaggedName(member, material))) {
+                        continue;
+                    }
+                    if (!seenNamespaces.add(member.getNamespace())) {
+                        ambiguousProvider = true;
+                        break;
+                    }
+                    sources.add(member);
+                }
+                if (containsTarget && !hasVanillaMember && !ambiguousProvider
+                        && isSharedDerivedForm(target, sources, config)) {
+                    active.add(target);
+                    break;
+                }
+            }
+        }
+        return active;
+    }
+
+    private static @Nullable String extractCanonicalMaterial(String path, String form) {
+        if ("raw".equals(form)) {
+            return path.startsWith("raw_") && path.length() > 4 ? path.substring(4) : null;
+        }
+        String suffix = "_" + form;
+        return path.endsWith(suffix) && path.length() > suffix.length()
+            ? path.substring(0, path.length() - suffix.length()) : null;
     }
 
     private void add(Identifier source, Identifier target) {
@@ -516,9 +645,12 @@ public final class MaterialCandidates {
             if (perProvider.size() != viable.size()) return;
             String material = MaterialFamilies.family(target);
             boolean sharedFamily = material != null && shared.contains(material);
+            boolean sharedForm = !vanillaTagForms.contains(target)
+                && isSharedDerivedForm(target, viable, config, retiring);
+            boolean sharedTarget = sharedFamily || sharedForm;
             // A pack may keep a specific form native even while its parent metal is shared.
             boolean solePreferred = surviving.size() == 1 && surviving.getFirst().equals(preferred);
-            if ((!sharedFamily || solePreferred) && !surviving.isEmpty()) {
+            if ((!sharedTarget || solePreferred) && !surviving.isEmpty()) {
                 var nativeSources = surviving;
                 if (surviving.size() > 1 && material != null) {
                     var primaryOwners = primary.getOrDefault(material, Set.of());
@@ -530,7 +662,7 @@ public final class MaterialCandidates {
                     if (block) ownerBlocks.put(id, original);
                 }
             }
-            if (!sharedFamily || externalOwner.contains(target) || surviving.isEmpty()) return;
+            if (!sharedTarget || externalOwner.contains(target) || surviving.isEmpty()) return;
             for (Identifier source : viable) {
                 if (isProtected(source)) continue;
                 forward.put(source.toString(), id);

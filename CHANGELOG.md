@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5
+
+- **Ore Generation Graph (EMI & JEI):** Added an interactive height-distribution graph to Ore Generation pages showing spawn density across Y-levels, optimal mining depth, deepslate boundary, and hover details.
+- **Complete Multi-Mod Unification:** Unified shared dusts, plates, rods, wires, and storage blocks even when their base material is vanilla or single-mod (such as copper, coal, charcoal, diamond, emerald, lapis, netherite, obsidian, sawdust, salt, silicon, and iridium) without replacing vanilla items.
+- **Cleaner Recipes & ReMatter Support:** Removed redundant shaped crafting recipes when an identical shapeless recipe exists, improved conditional recipe cleanup, and added built-in recipe support for `ReMatter` preparation machines.
+
 ## 0.9.4
 
 - **Corpse, Curios & Backpack Migration:** Added full world-migration support for Corpse death records and corpse entities, Curios worn slots, and Traveler's Backpack (worn, placed, and memory/upgrade slots).

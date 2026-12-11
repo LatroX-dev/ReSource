@@ -306,6 +306,8 @@ public final class PackGameplayHooks {
         for (String type : List.of("assembly_drill", "assembly_laser", "explosion_crafting")) {
             map.put(Identifier.fromNamespaceAndPath("pneumaticcraft", type), List.of("result"));
         }
+        map.put(Identifier.fromNamespaceAndPath("rematter", "preparation"), List.of("result", "results[]"));
+        map.put(Identifier.fromNamespaceAndPath("rematter", "energy_upgrade_shaped"), List.of("result"));
         return Collections.unmodifiableMap(map);
     }
 

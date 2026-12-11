@@ -49,7 +49,8 @@ public final class RecipeDeduplicator {
 
     private static final Set<String> MACHINE_INGREDIENT_FIELDS = Set.of(
         "ingredient", "ingredients", "input", "inputs", "itemInputs", "input_item",
-        "item_input", "item_inputs", "main_input", "extra_input", "base", "addition");
+        "item_input", "item_inputs", "main_input", "extra_input", "base", "addition",
+        "primary", "secondary", "tertiary");
 
     private static final Set<String> MACHINE_RESULT_FIELDS = Set.of(
         "result", "results", "output", "outputs", "itemResults", "output_items",
@@ -258,6 +259,15 @@ public final class RecipeDeduplicator {
                 if (tagId == null) yield TriState.UNKNOWN;
                 Set<Identifier> members = cachedTagMembers(tagId, view, tagCache);
                 yield members.isEmpty() ? TriState.TRUE : TriState.FALSE;
+            }
+            case "neoforge:registered" -> {
+                String regStr = stringField(cond, "registry");
+                String valStr = stringField(cond, "value");
+                Identifier regId = regStr == null ? null : Identifier.tryParse(regStr);
+                Identifier valId = valStr == null ? null : Identifier.tryParse(valStr);
+                if (regId == null || valId == null) yield TriState.UNKNOWN;
+                Boolean present = view.isRegistered(regId, valId);
+                yield present == null ? TriState.UNKNOWN : (present ? TriState.TRUE : TriState.FALSE);
             }
             case "neoforge:not" -> {
                 TriState inner = evalConditionNode(cond.get("value"), view, tagCache);
@@ -470,6 +480,8 @@ public final class RecipeDeduplicator {
 
     private record RecipeSignature(
         Identifier id,
+        String type,
+        String resultKey,
         String headerKey,
         String conditionsKey,
         boolean rawUnconditional,
@@ -487,6 +499,7 @@ public final class RecipeDeduplicator {
                                                   PackConfig config,
                                                   Map<Identifier, Identifier> removed) {
         Map<String, List<RecipeSignature>> byHeader = new LinkedHashMap<>();
+        List<RecipeSignature> allSignatures = new ArrayList<>();
         for (var entry : recipes.entrySet()) {
             Identifier id = entry.getKey();
             if (!(entry.getValue() instanceof JsonObject obj)) {
@@ -502,6 +515,7 @@ public final class RecipeDeduplicator {
             }
             RecipeSignature sig = extractSignature(id, obj, condEval, protectedRecipes, config);
             if (sig != null) {
+                allSignatures.add(sig);
                 byHeader.computeIfAbsent(sig.headerKey(), ignored -> new ArrayList<>()).add(sig);
             }
         }
@@ -511,20 +525,21 @@ public final class RecipeDeduplicator {
             .thenComparing(s -> !s.rawUnconditional())
             .thenComparing(RecipeSignature::id, BASE_SURVIVOR_ORDER);
 
+        Map<Identifier, @Nullable List<TreeSet<String>>> resolvedCache = new HashMap<>(allSignatures.size() * 2);
+
         for (List<RecipeSignature> bucket : byHeader.values()) {
             if (bucket.size() < 2) {
                 continue;
             }
             bucket.sort(sigOrder);
-            Map<Identifier, @Nullable List<TreeSet<String>>> resolvedSlots = new HashMap<>(bucket.size() * 2);
             for (RecipeSignature sig : bucket) {
-                resolvedSlots.put(sig.id(), resolveAllSlots(sig.slots(), view, tagCache));
+                resolvedCache.computeIfAbsent(sig.id(), ignored -> resolveAllSlots(sig.slots(), view, tagCache));
             }
             for (RecipeSignature candidate : bucket) {
                 if (candidate.protectedEntry() || !recipes.containsKey(candidate.id())) {
                     continue;
                 }
-                List<TreeSet<String>> candSets = resolvedSlots.get(candidate.id());
+                List<TreeSet<String>> candSets = resolvedCache.get(candidate.id());
                 if (candSets == null) {
                     continue;
                 }
@@ -536,7 +551,7 @@ public final class RecipeDeduplicator {
                     if (!"[]".equals(broader.conditionsKey())) {
                         continue;
                     }
-                    List<TreeSet<String>> broaderSets = resolvedSlots.get(broader.id());
+                    List<TreeSet<String>> broaderSets = resolvedCache.get(broader.id());
                     if (broaderSets == null) {
                         continue;
                     }
@@ -545,6 +560,56 @@ public final class RecipeDeduplicator {
                             || (match == SubsetMatch.EQUAL && sigOrder.compare(broader, candidate) < 0)) {
                         recipes.remove(candidate.id());
                         removed.put(candidate.id(), broader.id());
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Cross-type coverage: an unconditional crafting_shapeless recipe accepts any grid arrangement,
+        // so it strictly subsumes any unprotected crafting_shaped recipe with the exact same output
+        // and an equal or narrower unordered ingredient multiset.
+        Map<String, List<RecipeSignature>> shapelessByOutput = new LinkedHashMap<>();
+        List<RecipeSignature> shapedCandidates = new ArrayList<>();
+        for (RecipeSignature sig : allSignatures) {
+            if (!recipes.containsKey(sig.id())) {
+                continue;
+            }
+            if ("minecraft:crafting_shapeless".equals(sig.type()) && "[]".equals(sig.conditionsKey())) {
+                shapelessByOutput
+                    .computeIfAbsent(sig.resultKey() + "|n=" + sig.slots().size(), ignored -> new ArrayList<>())
+                    .add(sig);
+            } else if ("minecraft:crafting_shaped".equals(sig.type()) && !sig.protectedEntry()) {
+                shapedCandidates.add(sig);
+            }
+        }
+        if (!shapelessByOutput.isEmpty() && !shapedCandidates.isEmpty()) {
+            shapelessByOutput.values().forEach(list -> list.sort(sigOrder));
+            for (RecipeSignature shaped : shapedCandidates) {
+                if (!recipes.containsKey(shaped.id())) {
+                    continue;
+                }
+                List<RecipeSignature> coverers = shapelessByOutput.get(shaped.resultKey() + "|n=" + shaped.slots().size());
+                if (coverers == null || coverers.isEmpty()) {
+                    continue;
+                }
+                List<TreeSet<String>> shapedSets = resolvedCache.computeIfAbsent(
+                    shaped.id(), ignored -> resolveAllSlots(shaped.slots(), view, tagCache));
+                if (shapedSets == null) {
+                    continue;
+                }
+                for (RecipeSignature shapeless : coverers) {
+                    if (!recipes.containsKey(shapeless.id())) {
+                        continue;
+                    }
+                    List<TreeSet<String>> shapelessSets = resolvedCache.computeIfAbsent(
+                        shapeless.id(), ignored -> resolveAllSlots(shapeless.slots(), view, tagCache));
+                    if (shapelessSets == null) {
+                        continue;
+                    }
+                    if (matchSubsets(false, shapedSets, shapelessSets) != SubsetMatch.NONE) {
+                        recipes.remove(shaped.id());
+                        removed.put(shaped.id(), shapeless.id());
                         break;
                     }
                 }
@@ -657,7 +722,7 @@ public final class RecipeDeduplicator {
                 }
                 if (cellSlots.isEmpty()) yield null;
                 yield new RecipeSignature(
-                    id,
+                    id, type, resultKey,
                     type + "|" + condEval.key() + "|" + resultKey + "|mask=" + String.join("/", maskRows),
                     condEval.key(), condEval.rawUnconditional(), prot, true, cellSlots);
             }
@@ -667,7 +732,7 @@ public final class RecipeDeduplicator {
                 List<JsonElement> slots = new ArrayList<>(arr.size());
                 arr.forEach(slots::add);
                 yield new RecipeSignature(
-                    id,
+                    id, type, resultKey,
                     type + "|" + condEval.key() + "|" + resultKey + "|n=" + slots.size(),
                     condEval.key(), condEval.rawUnconditional(), prot, false, slots);
             }
@@ -677,7 +742,7 @@ public final class RecipeDeduplicator {
                 if (ingredient == null) yield null;
                 String meta = cookingMeta(type, recipe);
                 yield meta == null ? null : new RecipeSignature(
-                    id,
+                    id, type, resultKey,
                     type + "|" + condEval.key() + "|" + resultKey + "|" + meta,
                     condEval.key(), condEval.rawUnconditional(), prot, true, List.of(ingredient));
             }
@@ -685,7 +750,7 @@ public final class RecipeDeduplicator {
                 if (!knownKeysOnly(recipe, STONECUTTING_KEYS)) yield null;
                 JsonElement ingredient = recipe.get("ingredient");
                 yield ingredient == null ? null : new RecipeSignature(
-                    id,
+                    id, type, resultKey,
                     type + "|" + condEval.key() + "|" + resultKey,
                     condEval.key(), condEval.rawUnconditional(), prot, true, List.of(ingredient));
             }

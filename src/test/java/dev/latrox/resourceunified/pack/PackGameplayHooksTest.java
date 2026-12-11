@@ -305,4 +305,79 @@ class PackGameplayHooksTest {
         assertFalse(ingredients.expand(alreadyPresent));
         assertEquals(2, alreadyPresent.getAsJsonObject("input").getAsJsonArray("ingredients").size());
     }
+
+    @Test
+    void builtInRematterPreparationAdapterRewritesInPlaceWithoutViolatingSingleOrArrayInvariant() {
+        Map<Identifier, List<String>> adapters = PackGameplayHooks.effectiveRecipeAdapters(PackConfig.DEFAULT);
+        assertTrue(adapters.containsKey(id("rematter:preparation")));
+        assertTrue(adapters.containsKey(id("rematter:energy_upgrade_shaped")));
+
+        Map<Identifier, SelectionResolver.ReplacementTarget> replacements = Map.of(
+            id("rematter:amethyst_dust"), target("automatic", "resourceunified:amethyst_dust"),
+            id("rematter:gold_dust"), target("automatic", "resourceunified:gold_dust"),
+            id("rematter:diamond_powder"), target("automatic", "resourceunified:diamond_dust")
+        );
+
+        // Single-result preparation recipe must rewrite "result" without creating "results".
+        JsonObject singleResult = obj("""
+            {
+              "type": "rematter:preparation",
+              "primary": "minecraft:amethyst_shard",
+              "energy": 4000,
+              "ticks": 200,
+              "minimum_tier": 1,
+              "result": {"id": "rematter:amethyst_dust", "count": 1}
+            }
+            """);
+        assertTrue(PackGameplayHooks.rewriteRecipeJson(id("rematter:amethyst_dust"), singleResult, adapters, replacements).changed());
+        assertEquals("resourceunified:amethyst_dust", singleResult.getAsJsonObject("result").get("id").getAsString());
+        assertFalse(singleResult.has("results"), "Adapter must never synthesize 'results' when only 'result' is present");
+        assertFalse(singleResult.getAsJsonObject("result").has("components"));
+
+        // Multi-result reclaim recipe must rewrite "results[]" without creating "result".
+        JsonObject multiResult = obj("""
+            {
+              "type": "rematter:preparation",
+              "primary": "rematter:amber_matrix_crystal",
+              "energy": 2000,
+              "ticks": 180,
+              "minimum_tier": 2,
+              "results": [
+                {"id": "rematter:matrix_crystal", "count": 1},
+                {"id": "rematter:gold_dust", "count": 1}
+              ]
+            }
+            """);
+        assertTrue(PackGameplayHooks.rewriteRecipeJson(id("rematter:amber_reclaim"), multiResult, adapters, replacements).changed());
+        assertFalse(multiResult.has("result"), "Adapter must never synthesize 'result' when only 'results' is present");
+        assertEquals("rematter:matrix_crystal",
+            multiResult.getAsJsonArray("results").get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals("resourceunified:gold_dust",
+            multiResult.getAsJsonArray("results").get(1).getAsJsonObject().get("id").getAsString());
+
+        // Input expansion covers primary / secondary / tertiary on rematter:preparation.
+        SelectionResolver.RegistryView view = new SelectionResolver.RegistryView() {
+            @Override public boolean isModLoaded(String modId) { return true; }
+            @Override public boolean itemExists(Identifier id) { return true; }
+            @Override public List<Identifier> tagItems(Identifier tagId) { return List.of(); }
+            @Override public int maxStackSize(Identifier id) { return 64; }
+            @Override public ComponentGuard.CheckResult checkPrototype(Identifier s, Identifier t, Set<Identifier> ig) {
+                return ComponentGuard.CheckResult.OK;
+            }
+        };
+        MaterialRecipeIngredients ingredients = new MaterialRecipeIngredients(replacements, view);
+        JsonObject blend = obj("""
+            {
+              "type": "rematter:preparation",
+              "primary": "rematter:diamond_powder",
+              "secondary": "rematter:matrix_blend",
+              "tertiary": "rematter:gold_dust",
+              "result": {"id": "rematter:diamond_matrix_blend", "count": 1}
+            }
+            """);
+        assertTrue(ingredients.expand(blend));
+        assertEquals(2, blend.getAsJsonArray("primary").size());
+        assertEquals(2, blend.getAsJsonArray("tertiary").size());
+        assertTrue(blend.get("secondary").isJsonPrimitive());
+    }
 }

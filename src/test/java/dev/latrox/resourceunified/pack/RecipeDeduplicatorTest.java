@@ -784,4 +784,163 @@ class RecipeDeduplicatorTest {
         assertTrue(recipes.containsKey(id("modb:smelt_tin_plain")));
         assertTrue(recipes.containsKey(id("resourceunified:disabled_smelt")));
     }
+
+    @Test
+    void deduplicatesShapedRecipeCoveredByUnconditionalShapelessWithEqualOrBroaderIngredients() {
+        SelectionResolver.RegistryView view = new SelectionResolver.RegistryView() {
+            @Override public boolean isModLoaded(String modId) { return true; }
+            @Override public boolean itemExists(Identifier id) { return true; }
+            @Override public List<Identifier> tagItems(Identifier tagId) {
+                if (tagId.equals(id("c:dusts/copper"))) {
+                    return List.of(id("resourceunified:copper_dust"), id("mekanism:dust_copper"));
+                }
+                if (tagId.equals(id("pack:interchangeable/dusts/copper"))) {
+                    return List.of(id("resourceunified:copper_dust"), id("mekanism:dust_copper"), id("ftbic:copper_dust"));
+                }
+                if (tagId.equals(id("c:dusts/tin"))) {
+                    return List.of(id("resourceunified:tin_dust"), id("mekanism:dust_tin"));
+                }
+                return List.of();
+            }
+            @Override public int maxStackSize(Identifier id) { return 64; }
+            @Override public ComponentGuard.CheckResult checkPrototype(Identifier s, Identifier t, Set<Identifier> ig) {
+                return ComponentGuard.CheckResult.OK;
+            }
+        };
+
+        Map<Identifier, JsonElement> recipes = new LinkedHashMap<>();
+        recipes.put(id("pack:alloy_blending/bronze"), json("""
+            {
+              "type": "minecraft:crafting_shapeless",
+              "ingredients": [
+                "#pack:interchangeable/dusts/copper",
+                "#pack:interchangeable/dusts/copper",
+                "#pack:interchangeable/dusts/copper",
+                "#c:dusts/tin"
+              ],
+              "result": {"id": "resourceunified:bronze_dust", "count": 4}
+            }
+            """));
+        recipes.put(id("ftbic:shaped/bronze_dust"), json("""
+            {
+              "type": "minecraft:crafting_shaped",
+              "pattern": ["CC", "CT"],
+              "key": {"C": "#c:dusts/copper", "T": "#c:dusts/tin"},
+              "result": {"id": "resourceunified:bronze_dust", "count": 4}
+            }
+            """));
+        // Protected shaped recipe (distinct pattern so pass-1 does not collapse ftbic into it) must survive.
+        recipes.put(id("protectedmod:shaped/bronze_dust"), json("""
+            {
+              "type": "minecraft:crafting_shaped",
+              "pattern": ["TC", "CC"],
+              "key": {"C": "#c:dusts/copper", "T": "#c:dusts/tin"},
+              "result": {"id": "resourceunified:bronze_dust", "count": 4}
+            }
+            """));
+        // Different output count must never be removed.
+        recipes.put(id("other:shaped/bronze_dust_two"), json("""
+            {
+              "type": "minecraft:crafting_shaped",
+              "pattern": ["CC", "CT"],
+              "key": {"C": "#c:dusts/copper", "T": "#c:dusts/tin"},
+              "result": {"id": "resourceunified:bronze_dust", "count": 2}
+            }
+            """));
+
+        PackConfig cfg = PackConfig.parse("""
+            {"schema_version": 1, "protected_mods": ["protectedmod"]}
+            """, "shaped-vs-shapeless", Set.of());
+
+        Map<Identifier, Identifier> removed = RecipeDeduplicator.deduplicate(
+            recipes, Set.of(id("resourceunified:bronze_dust")), Set.of(), view, Map.of(), Set.of(), cfg);
+
+        assertEquals(Map.of(id("ftbic:shaped/bronze_dust"), id("pack:alloy_blending/bronze")), removed);
+        assertTrue(recipes.containsKey(id("pack:alloy_blending/bronze")));
+        assertTrue(recipes.containsKey(id("protectedmod:shaped/bronze_dust")));
+        assertTrue(recipes.containsKey(id("other:shaped/bronze_dust_two")));
+    }
+
+    @Test
+    void evaluatesNeoForgeRegisteredConditionForMachineDeduplicationAndInactiveCompatRecipes() {
+        SelectionResolver.RegistryView view = new SelectionResolver.RegistryView() {
+            @Override public boolean isModLoaded(String modId) { return true; }
+            @Override public boolean itemExists(Identifier id) {
+                return id.equals(id("resourceunified:diamond_dust")) || id.equals(id("resourceunified:emerald_dust"));
+            }
+            @Override public Boolean isRegistered(Identifier registryId, Identifier valueId) {
+                if (registryId.equals(id("minecraft:item"))) {
+                    return itemExists(valueId);
+                }
+                if (registryId.equals(id("minecraft:recipe_serializer"))) {
+                    return valueId.equals(id("ftbic:macerating")) || valueId.equals(id("oritech:pulverizer"));
+                }
+                return null;
+            }
+            @Override public List<Identifier> tagItems(Identifier tagId) {
+                if (tagId.equals(id("c:gems/emerald"))) {
+                    return List.of(id("minecraft:emerald"));
+                }
+                return List.of();
+            }
+            @Override public int maxStackSize(Identifier id) { return 64; }
+            @Override public ComponentGuard.CheckResult checkPrototype(Identifier s, Identifier t, Set<Identifier> ig) {
+                return ComponentGuard.CheckResult.OK;
+            }
+        };
+
+        Map<Identifier, JsonElement> recipes = new LinkedHashMap<>();
+        // Native unconditional machine recipe
+        recipes.put(id("ftbic:macerating/emerald_to_dust"), json("""
+            {
+              "type": "ftbic:macerating",
+              "inputs": [{"ingredient": "#c:gems/emerald"}],
+              "outputs": [{"item": {"id": "resourceunified:emerald_dust", "count": 1}}]
+            }
+            """));
+        // Compat machine recipe guarded by mod_loaded + neoforge:registered(recipe_serializer)
+        recipes.put(id("rematter:compat/ftbic/macerating/emerald"), json("""
+            {
+              "neoforge:conditions": [
+                {"type": "neoforge:mod_loaded", "modid": "ftbic"},
+                {"type": "neoforge:registered", "registry": "minecraft:recipe_serializer", "value": "ftbic:macerating"}
+              ],
+              "type": "ftbic:macerating",
+              "inputs": [{"ingredient": "minecraft:emerald"}],
+              "outputs": [{"item": {"id": "resourceunified:emerald_dust", "count": 1}}]
+            }
+            """));
+        // Inactive compat recipe guarded by not(registered(resourceunified:diamond_dust))
+        recipes.put(id("rematter:compat/oritech/pulverizer/diamond"), json("""
+            {
+              "neoforge:conditions": [
+                {"type": "neoforge:mod_loaded", "modid": "oritech"},
+                {"type": "neoforge:not", "value": {"type": "neoforge:registered", "registry": "minecraft:item", "value": "resourceunified:diamond_dust"}}
+              ],
+              "type": "oritech:pulverizer",
+              "itemInputs": ["minecraft:diamond"],
+              "itemResults": [{"id": "resourceunified:diamond_dust", "count": 1}],
+              "time": 100
+            }
+            """));
+        recipes.put(id("oritech:pulverizer/diamond_dust"), json("""
+            {
+              "type": "oritech:pulverizer",
+              "itemInputs": ["minecraft:diamond"],
+              "itemResults": [{"id": "resourceunified:diamond_dust", "count": 1}],
+              "time": 100
+            }
+            """));
+
+        var adapters = PackGameplayHooks.effectiveRecipeAdapters(PackConfig.DEFAULT);
+        Map<Identifier, Identifier> removed = RecipeDeduplicator.deduplicate(
+            recipes,
+            Set.of(id("resourceunified:emerald_dust"), id("resourceunified:diamond_dust")),
+            Set.of(), view, adapters, Set.of(), PackConfig.DEFAULT);
+
+        assertEquals(Map.of(id("rematter:compat/ftbic/macerating/emerald"), id("ftbic:macerating/emerald_to_dust")), removed);
+        assertTrue(recipes.containsKey(id("ftbic:macerating/emerald_to_dust")));
+        // Inactive compat recipe never removes the live oritech recipe
+        assertTrue(recipes.containsKey(id("oritech:pulverizer/diamond_dust")));
+    }
 }

@@ -10,11 +10,10 @@ import dev.emi.emi.api.widget.WidgetHolder;
 import dev.latrox.resourceunified.NativeOrePlacements;
 import dev.latrox.resourceunified.OreAvailability;
 import dev.latrox.resourceunified.ReSource;
+import dev.latrox.resourceunified.client.OreGenerationGraphRenderer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -98,7 +97,7 @@ public final class ReSourceEmiPlugin implements EmiPlugin {
 
         OreGenerationRecipe(EmiRecipeCategory category, Identifier id, Item oreItem, Item dropItem,
                             NativeOrePlacements.OreGenEntry entry) {
-            super(category, id, 180, 44);
+            super(category, id, OreGenerationGraphRenderer.PANEL_WIDTH, OreGenerationGraphRenderer.PANEL_HEIGHT);
             this.oreStack = EmiStack.of(oreItem);
             this.dropStack = EmiStack.of(dropItem);
             this.entry = entry;
@@ -116,47 +115,25 @@ public final class ReSourceEmiPlugin implements EmiPlugin {
         @Override
         public void addWidgets(WidgetHolder widgets) {
             widgets.addSlot(oreStack, 4, 4).recipeContext(this);
+            boolean hasDrop = !dropStack.getKey().equals(oreStack.getKey());
             int textX = 26;
-            if (!dropStack.getKey().equals(oreStack.getKey())) {
+            if (hasDrop) {
                 widgets.addSlot(dropStack, 26, 4).recipeContext(this);
                 textX = 48;
             }
-            int textMax = 180 - textX - 4;
-            widgets.addText(Component.literal(ellipsize(formatDimension(entry.dimension()), textMax)), textX, 5, 0xFF3F3F3F, false);
-            widgets.addText(
-                Component.literal(ellipsize("Y " + entry.minY() + " .. " + entry.maxY() + " (" + entry.distribution() + ")", textMax)),
-                textX, 16, 0xFF555555, false);
-            widgets.addText(Component.literal(ellipsize(entry.summary(), 172)), 4, 30, 0xFF666666, false);
-        }
-
-        private static String ellipsize(String text, int maxWidth) {
-            Font font = Minecraft.getInstance().font;
-            if (font == null || font.width(text) <= maxWidth) {
-                return text;
-            }
-            int ellipsisWidth = font.width("...");
-            if (maxWidth <= ellipsisWidth) {
-                return "...";
-            }
-            return font.plainSubstrByWidth(text, maxWidth - ellipsisWidth) + "...";
-        }
-
-        private static String formatDimension(Identifier dim) {
-            return switch (dim.toString()) {
-                case "minecraft:overworld" -> "Overworld";
-                case "minecraft:the_nether" -> "The Nether";
-                case "minecraft:the_end" -> "The End";
-                default -> {
-                    String[] parts = dim.getPath().split("[_/]");
-                    StringBuilder out = new StringBuilder();
-                    for (String p : parts) {
-                        if (p.isEmpty()) continue;
-                        if (!out.isEmpty()) out.append(' ');
-                        out.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
-                    }
-                    yield out.isEmpty() ? dim.toString() : out.toString();
-                }
-            };
+            int headerW = OreGenerationGraphRenderer.PANEL_WIDTH - textX;
+            widgets.addDrawable(textX, 0, headerW, 24,
+                (graphics, mouseX, mouseY, delta) ->
+                    OreGenerationGraphRenderer.renderHeaderLocal(graphics, entry, headerW));
+            widgets.addDrawable(
+                0,
+                OreGenerationGraphRenderer.GRAPH_SECTION_Y,
+                OreGenerationGraphRenderer.PANEL_WIDTH,
+                OreGenerationGraphRenderer.PANEL_HEIGHT - OreGenerationGraphRenderer.GRAPH_SECTION_Y,
+                (graphics, mouseX, mouseY, delta) ->
+                    OreGenerationGraphRenderer.renderGraphLocal(
+                        graphics, entry, mouseX, mouseY - OreGenerationGraphRenderer.GRAPH_SECTION_Y))
+                .tooltip((mx, my) -> OreGenerationGraphRenderer.emiTooltip(entry, mx, my));
         }
     }
 }

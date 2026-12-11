@@ -2,6 +2,7 @@ package dev.latrox.resourceunified.pack;
 
 import dev.latrox.resourceunified.NativeOrePlacements;
 import dev.latrox.resourceunified.ReSource;
+import dev.latrox.resourceunified.migration.MaterialCandidates;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -66,6 +67,7 @@ public final class MaterialTagPolicy {
                     if (!singleOre && id.getPath().endsWith("_ingot") && ingots.getOrDefault(family, Set.of()).size() < 2) continue;
                     active.add(id);
                 }
+                active.addAll(MaterialCandidates.sharedDerivedTagTargets(context, items.get(), ReSource.packConfig()));
             }
         }
         // Pack-authored custom materials are independently declared additions.

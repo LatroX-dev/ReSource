@@ -112,7 +112,8 @@ public record WorldMappings(Map<String, String> items, Map<String, String> block
     public static WorldMappings resolve(MinecraftServer server, Path world, boolean remove) throws IOException {
         var providers = remove ? ProviderRetirement.restoredProviders(world) : ProviderRetirement.active();
         var history = read(world);
-        var live = ProviderRetirement.includeMaterials(server, MaterialCandidates.discover(server, history), providers);
+        var discovered = MaterialCandidates.discover(server, history, providers, remove);
+        var live = ProviderRetirement.includeMaterials(server, discovered, providers);
         if (remove && providers.contains("jaopca") && !RetirementPolicy.providers().contains("jaopca")) {
             // JAOPCA can suppress its former IDs when it discovers ReSource's storage blocks.
             // Report the changed registry before any world data is touched.

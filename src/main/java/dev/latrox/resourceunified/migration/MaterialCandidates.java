@@ -71,7 +71,7 @@ public final class MaterialCandidates {
     private final Map<String, Set<Identifier>> canonicalTags = new HashMap<>();
     private final Map<Identifier, PackConfig.SelectionRule> rules = new HashMap<>();
     private final Map<Identifier, Set<Identifier>> selectedSources = new HashMap<>();
-    private final Map<Identifier, Identifier> configuredOwners = new HashMap<>();
+    private final Map<Identifier, SelectionResolver.RuleOutcome> selections = new HashMap<>();
     private final Map<Identifier, Set<Identifier>> claims = new HashMap<>();
     private final Set<Identifier> externalOwner = new HashSet<>();
     private final Set<Identifier> vanillaTagForms = new HashSet<>();
@@ -88,13 +88,14 @@ public final class MaterialCandidates {
         this.view = view;
     }
 
-    static WorldMappings discover(MinecraftServer server, WorldMappings history) throws IOException {
+    static WorldMappings discover(MinecraftServer server, WorldMappings history,
+                                  Set<String> retiring, boolean remove) throws IOException {
         var config = ReSource.packConfig();
         var view = SelectionResolver.liveView(null);
         var scan = new MaterialCandidates(server.registryAccess().lookupOrThrow(Registries.ITEM),
             server.registryAccess().lookupOrThrow(Registries.BLOCK), config, view);
         scan.scan(SelectionResolver.resolve(config, view), null);
-        return scan.finish(history, ProviderRetirement.active());
+        return scan.finish(history, retiring, remove);
     }
 
     /** A ReSource registration is a possible representative, never another supplier. */
@@ -163,31 +164,15 @@ public final class MaterialCandidates {
             Set<String> owners = family == null ? Set.of() : primaryOwners.getOrDefault(family, Set.of());
             // Different grades from one provider are not proof that the forms are interchangeable.
             if (sources.stream().map(Identifier::getNamespace).distinct().count() != sources.size()) return;
-            Identifier destination = target;
-            boolean singleOreOverride = singleOrePaths.contains(target.getPath())
-                && MaterialFamilies.isUnifiableOreFamily(owners, config);
-            boolean sharedForm = !singleOreOverride && !vanillaTagForms.contains(target)
-                && isSharedDerivedForm(target, sources, config);
-            boolean shared = singleOreOverride || MaterialFamilies.isShared(owners, config) || sharedForm;
-            if (!shared || (!singleOreOverride && !sharedForm && target.getPath().endsWith("_ingot") && sources.size() == 1)) {
-                var nativeSources = sources.stream().filter(s -> owners.contains(s.getNamespace())).toList();
-                if (nativeSources.size() == 1) destination = nativeSources.getFirst();
-                else if (sources.size() == 1) destination = sources.getFirst();
-                else return;
-                // Old copies can return to their native owner. The owner's other suppliers keep their originals.
-                if (!managed && !managedForms.contains(target)
-                        && config.unificationMode() != PackConfig.UnificationMode.EXPLICIT_ONLY) {
-                    result.put(target, destination);
-                }
+            var choice = automaticChoice(target, sources, owners, singleOrePaths,
+                vanillaTagForms.contains(target), config);
+            if (choice == null) return;
+            Identifier destination = choice.destination();
+            if (!choice.unify()) {
+                // A legacy copy can return to its owner without merging any other sources.
+                if (!managed && !managedForms.contains(target)) result.put(target, destination);
                 return;
             }
-            for (var preference : config.defaults().supplierPreference()) {
-                if (target.getNamespace().equals(preference.raw()) || target.equals(preference.explicitItemId())) break;
-                var match = sources.stream().filter(s -> preference.isExplicitItem()
-                    ? s.equals(preference.explicitItemId()) : s.getNamespace().equals(preference.namespace())).findFirst();
-                if (match.isPresent()) { destination = match.get(); break; }
-            }
-            if (config.unificationMode() == PackConfig.UnificationMode.EXPLICIT_ONLY) return;
             if (declared == null && target.equals(destination) && !externalOwner.contains(target)) active.add(target);
             if (managed || managedForms.contains(target)) return;
             if (!target.equals(destination)) result.put(target, destination);
@@ -195,6 +180,30 @@ public final class MaterialCandidates {
                 if (!source.equals(destination) && !isProtected(source)) result.put(source, destination);
         });
         return new ActiveForms(Map.copyOf(result), Set.copyOf(active));
+    }
+
+    record Ownership(Identifier destination, boolean unify) {}
+
+    /** Gameplay and world conversion must agree on both the owner and whether to merge suppliers. */
+    static @Nullable Ownership automaticChoice(Identifier target, List<Identifier> sources,
+            Set<String> owners, Set<String> singleOrePaths, boolean vanillaTag, PackConfig config) {
+        if (sources.isEmpty() || config.unificationMode() == PackConfig.UnificationMode.EXPLICIT_ONLY) return null;
+        boolean singleOre = singleOrePaths.contains(target.getPath())
+            && MaterialFamilies.isUnifiableOreFamily(owners, config);
+        boolean sharedForm = !vanillaTag && isSharedDerivedForm(target, sources, config);
+        if (!singleOre && !sharedForm && (!MaterialFamilies.isShared(owners, config)
+                || (target.getPath().endsWith("_ingot") && sources.size() == 1))) {
+            var nativeSources = sources.stream().filter(s -> owners.contains(s.getNamespace())).toList();
+            if (nativeSources.size() == 1) return new Ownership(nativeSources.getFirst(), false);
+            return sources.size() == 1 ? new Ownership(sources.getFirst(), false) : null;
+        }
+        for (var preference : config.defaults().supplierPreference()) {
+            if (target.getNamespace().equals(preference.raw()) || target.equals(preference.explicitItemId())) break;
+            var match = sources.stream().filter(s -> preference.isExplicitItem()
+                ? s.equals(preference.explicitItemId()) : s.getNamespace().equals(preference.namespace())).findFirst();
+            if (match.isPresent()) return new Ownership(match.get(), true);
+        }
+        return new Ownership(target, true);
     }
 
     private void scan(SelectionResolver.ResolutionSnapshot resolution, ICondition.@Nullable IContext context) throws IOException {
@@ -233,7 +242,7 @@ public final class MaterialCandidates {
             if (rules.put(target, rule) != null) throw new IOException("Multiple pack migration rules claim " + target);
             selectedSources.put(target, Set.copyOf(outcome.sourceItems()));
             if (!target.equals(outcome.resolvedTarget())) externalOwner.add(target);
-            if (outcome.resolvedTarget() != null) configuredOwners.put(target, outcome.resolvedTarget());
+            selections.put(target, outcome);
             for (Identifier source : outcome.sourceItems()) {
                 // A custom tag together with an explicit rule establishes material identity.
                 // On an ore-family tag, the form still has to match the actual host.
@@ -588,7 +597,7 @@ public final class MaterialCandidates {
         return names;
     }
 
-    private WorldMappings finish(WorldMappings history, Set<String> retiring) {
+    private WorldMappings finish(WorldMappings history, Set<String> retiring, boolean remove) {
         Map<Identifier, List<Identifier>> candidates = new HashMap<>();
         var previous = new HashMap<>(history.items());
         history.returnItems().forEach((target, source) -> previous.putIfAbsent(source, target));
@@ -608,12 +617,10 @@ public final class MaterialCandidates {
         var ownerItems = new TreeMap<String,String>();
         var ownerBlocks = new TreeMap<String,String>();
         var primary = MaterialFamilies.primaryOwners(null, null);
-        var shared = new HashSet<String>();
-        primary.forEach((family, owners) -> {
-            var remaining = new HashSet<>(owners);
-            remaining.removeAll(retiring);
-            if (MaterialFamilies.isShared(remaining, config)) shared.add(family);
-        });
+        var singleOrePaths = config.unifySingleProviderOres()
+            ? NativeOrePlacements.oreBlockPaths() : Set.<String>of();
+        var custom = customForms(config);
+        boolean managed = items.get(EXTERNALLY_MANAGED).isPresent();
         candidates.forEach((target, sources) -> {
             var rule = rules.get(target);
             var perProvider = new HashMap<String, List<Identifier>>();
@@ -631,7 +638,8 @@ public final class MaterialCandidates {
             List<PackConfig.SupplierSpec> pref = rule != null ? rule.supplierPreference() : config.defaults().supplierPreference();
             String old = block ? history.returnBlocks().getOrDefault(id, history.returnItems().get(id))
                                : history.returnItems().get(id);
-            Identifier preferred = configuredOwners.getOrDefault(target, preferredOwner.get(target));
+            var selection = selections.get(target);
+            Identifier preferred = selection != null ? selection.resolvedTarget() : preferredOwner.get(target);
             viable.sort(Comparator.comparing((Identifier s) -> !s.toString().equals(old))
                 .thenComparing(s -> !s.equals(preferred))
                 .thenComparingInt(s -> rank(pref, s))
@@ -643,28 +651,61 @@ public final class MaterialCandidates {
                 && !isProtected(s)).toList();
             // An ambiguous namespace is never evidence that another mod is the sole supplier.
             if (perProvider.size() != viable.size()) return;
-            String material = MaterialFamilies.family(target);
-            boolean sharedFamily = material != null && shared.contains(material);
-            boolean sharedForm = !vanillaTagForms.contains(target)
-                && isSharedDerivedForm(target, viable, config, retiring);
-            boolean sharedTarget = sharedFamily || sharedForm;
-            // A pack may keep a specific form native even while its parent metal is shared.
-            boolean solePreferred = surviving.size() == 1 && surviving.getFirst().equals(preferred);
-            if ((!sharedTarget || solePreferred) && !surviving.isEmpty()) {
-                var nativeSources = surviving;
-                if (surviving.size() > 1 && material != null) {
-                    var primaryOwners = primary.getOrDefault(material, Set.of());
-                    nativeSources = surviving.stream().filter(s -> primaryOwners.contains(s.getNamespace())).toList();
-                }
-                if (nativeSources.size() == 1) {
-                    String original = nativeSources.getFirst().toString();
-                    ownerItems.put(id, original);
-                    if (block) ownerBlocks.put(id, original);
+            // Removal validates origins against currently compatible IDs even when automatic
+            // conversion has since been switched off. History alone never adds a candidate.
+            if (remove) {
+                for (Identifier source : viable) {
+                    if (isProtected(source)) continue;
+                    String key = source.toString();
+                    if (id.equals(history.items().get(key))) forward.put(key, id);
+                    if (block && id.equals(history.blocks().get(key))) forwardBlocks.put(key, id);
                 }
             }
-            if (!sharedTarget || externalOwner.contains(target) || surviving.isEmpty()) return;
+            if (surviving.isEmpty()) return;
+            String material = MaterialFamilies.family(target);
+            var owners = new HashSet<>(material == null ? Set.<String>of() : primary.getOrDefault(material, Set.of()));
+            owners.removeAll(retiring);
+            boolean controlled = managed || managedForms.contains(target);
+            Ownership choice;
+            if (controlled || !retiring.isEmpty()) {
+                // In a managed pack the active owner is supplied by its profile. Retirement must
+                // instead consider only the providers that will still exist after the conversion.
+                boolean shared = MaterialFamilies.isShared(owners, config)
+                    || (!controlled && singleOrePaths.contains(target.getPath())
+                        && MaterialFamilies.isUnifiableOreFamily(owners, config))
+                    || (!vanillaTagForms.contains(target) && isSharedDerivedForm(target, viable, config, retiring));
+                boolean solePreferred = surviving.size() == 1 && surviving.getFirst().equals(preferred);
+                boolean automatic = selection != null || config.unificationMode() != PackConfig.UnificationMode.EXPLICIT_ONLY;
+                if (!shared || solePreferred) {
+                    if (!automatic && retiring.isEmpty()) return;
+                    var nativeSources = surviving.size() == 1 || material == null ? surviving
+                        : surviving.stream().filter(s -> owners.contains(s.getNamespace())).toList();
+                    if (nativeSources.size() != 1) return;
+                    choice = new Ownership(nativeSources.getFirst(), automatic && shared && !externalOwner.contains(target));
+                } else {
+                    if (!automatic || externalOwner.contains(target)) return;
+                    choice = new Ownership(target, true);
+                }
+            } else if (selection != null) {
+                // Only use a native destination after it passed the same host, state and prototype
+                // checks as the other candidates. A keep-original outcome never implies a fallback.
+                if (preferred == null || selection.activeMappedSources().isEmpty()) return;
+                if (!preferred.equals(target) && (!surviving.contains(preferred)
+                        || !selection.activeMappedSources().contains(target))) return;
+                choice = new Ownership(preferred, true);
+            } else {
+                if (custom.contains(target) || config.defaults().uses().isEmpty()) return;
+                choice = automaticChoice(target, surviving, owners, singleOrePaths, vanillaTagForms.contains(target), config);
+                if (choice == null || (externalOwner.contains(target) && choice.unify())) return;
+            }
+            if (!choice.destination().equals(target)) {
+                ownerItems.put(id, choice.destination().toString());
+                if (block) ownerBlocks.put(id, choice.destination().toString());
+            }
+            if (!choice.unify()) return;
             for (Identifier source : viable) {
                 if (isProtected(source)) continue;
+                if (selection != null && !selection.activeMappedSources().contains(source)) continue;
                 forward.put(source.toString(), id);
                 if (block) forwardBlocks.put(source.toString(), id);
             }

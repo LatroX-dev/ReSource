@@ -23,7 +23,7 @@
 ## What ReSource does
 
 - **Automatic multi-mod unification.** Only materials supplied by two or more mods are unified by default—unique single-mod ores keep their native blocks and drops unless enabled in config. ReSource adds zero stray ores on its own.
-- **Centralized ore &amp; worldgen control.** Adjust ore spawn rates, Y-ranges, and dimensions across all installed mods from one live-reloadable config (`config/resourceunified/worldgen.json`), and check real chunks with `/resourceunified scan-ores`.
+- **Centralized ore &amp; worldgen control.** Adjust ore spawn rates, Y-ranges, and dimensions for supported ores from one live-reloadable config (`config/resourceunified/worldgen.json`), and check loaded chunks with `/resourceunified scan-ores`.
 - **Clean recipes &amp; deduplication.** Unifies crafting, smelting, villager trades, anvil repairs, and 17 machine mod families while automatically removing duplicate recipes without breaking questbooks or guidebooks.
 - **Built-in EMI &amp; JEI support.** Hides unused and duplicate items, keeps `@mod` search working, cleans up recipe lists, and adds interactive live **Ore Generation** graphs.
 - **Safe, reversible world migration.** Keeps saved ores, chests, backpacks, drawers, machines, and digital storage intact across mod changes—with automatic backups, a live progress screen, and a clean removal option. *Note: on large or older worlds, the one-time migration can take a few minutes—keep the game open until it finishes.*

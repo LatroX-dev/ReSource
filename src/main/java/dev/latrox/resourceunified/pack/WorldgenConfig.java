@@ -59,6 +59,19 @@ public final class WorldgenConfig {
 
     private static volatile WorldgenConfig active = EMPTY;
 
+    private static final TagKey<Block> ORES = TagKey.create(Registries.BLOCK, Identifier.parse("c:ores"));
+
+    // Vanilla also uses OreConfiguration for dirt, granite, gravel, tuff and other terrain.
+    // Broad selectors must match the product, not the implementation of the feature.
+    static boolean oreOutput(Identifier id, BiPredicate<Identifier, TagKey<Block>> blockInTag) {
+        String path = id.getPath();
+        return path.endsWith("_ore") || path.startsWith("ore_")
+            || (path.equals("ancient_debris") && id.getNamespace().equals("minecraft"))
+            || (path.equals("block_salt") && id.getNamespace().equals("mekanism"))
+            || (path.equals("salt_deposit") && id.getNamespace().equals("resourceunified"))
+            || blockInTag.test(id, ORES);
+    }
+
     public enum TargetKind {
         ALL,
         MOD,
@@ -85,10 +98,10 @@ public final class WorldgenConfig {
                 return false;
             }
             return switch (kind) {
-                case ALL -> true;
+                case ALL -> blockIds.stream().anyMatch(id -> oreOutput(id, blockInTag));
                 case MOD -> {
                     for (Identifier id : blockIds) {
-                        if (value != null && value.equals(id.getNamespace())) {
+                        if (value != null && value.equals(id.getNamespace()) && oreOutput(id, blockInTag)) {
                             yield true;
                         }
                     }
@@ -138,6 +151,21 @@ public final class WorldgenConfig {
         boolean modified
     ) {
         public static final EffectiveSetting UNCHANGED = new EffectiveSetting(true, 1.0, null, null, false);
+    }
+
+    private record NoiseSettings(EffectiveSetting copper, EffectiveSetting iron) {}
+
+    private final Map<Identifier, NoiseSettings> noiseSettings = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Cache by dimension on this immutable config instance, discarded automatically on reload. */
+    public EffectiveSetting noiseSetting(Identifier dimension, boolean copper) {
+        var settings = noiseSettings.get(dimension);
+        if (settings == null) {
+            settings = noiseSettings.computeIfAbsent(dimension, id -> new NoiseSettings(
+                resolveLive(Set.of(Identifier.withDefaultNamespace("copper_ore")), id),
+                resolveLive(Set.of(Identifier.withDefaultNamespace("deepslate_iron_ore")), id)));
+        }
+        return copper ? settings.copper() : settings.iron();
     }
 
     private final int schemaVersion;
@@ -275,7 +303,9 @@ public final class WorldgenConfig {
             return EffectiveSetting.UNCHANGED;
         }
         return resolve(blockIds, dimensionId, (id, tag) ->
-            BuiltInRegistries.BLOCK.get(id).map(holder -> holder.is(tag)).orElse(false));
+            BuiltInRegistries.BLOCK.get(id).map(holder -> holder.is(tag)
+                || (tag.equals(ORES) && holder.tags().anyMatch(t -> t.location().getNamespace().equals("c")
+                    && t.location().getPath().startsWith("ores/")))).orElse(false));
     }
 
     /** Pure deterministic resolution usable from both live chunk generation and unit tests. */

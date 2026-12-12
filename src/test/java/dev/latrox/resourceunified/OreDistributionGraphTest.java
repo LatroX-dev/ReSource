@@ -12,6 +12,40 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OreDistributionGraphTest {
     @Test
+    void oneSidedLimitsKeepNativePeakAndRetainOnlySurvivingWeight() {
+        var original = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.TRAPEZOID, 0, 100, 0, 1, 2.0, OreDistributionGraph.HostLayer.ANY);
+        var lower = original.clipped(60, 100);
+        var upper = original.clipped(0, 40);
+        var lowerCurve = OreDistributionGraph.compute(List.of(lower), -64, 320);
+        var upperCurve = OreDistributionGraph.compute(List.of(upper), -64, 320);
+        assertEquals(60, lowerCurve.peakMinY());
+        assertEquals(40, upperCurve.peakMaxY());
+        assertEquals(2.0 * 41 * 42 / (2 * 51 * 51), lower.weight(), 1e-10);
+        assertEquals(lower.weight(), upper.weight(), 1e-10);
+        assertEquals(0, original.clipped(101, 140).weight());
+        var sampled = OreDistributionGraph.FeatureContribution.sampled(
+            20, new double[] { 0.1, 0.3, 0.6 }, 2.0, OreDistributionGraph.HostLayer.ANY);
+        assertEquals(0.8, sampled.clipped(20, 21).weight(), 1e-10);
+    }
+
+    @Test
+    void topConstantAndClippedSurfaceStayVisibleAtCorrectHeights() {
+        var constant = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.CONSTANT, 319, 319, 0, 1, 1, OreDistributionGraph.HostLayer.ANY);
+        var curve = OreDistributionGraph.compute(List.of(constant), -64, 320);
+        assertEquals(319, curve.effectiveMinY());
+        assertEquals(319, curve.effectiveMaxY());
+        assertEquals(319, curve.peakMaxY());
+        assertEquals(64, curve.densityBins().length);
+        var surface = new OreDistributionGraph.FeatureContribution(
+            OreDistributionGraph.Shape.SURFACE, -64, 319, 0, 1, 1, OreDistributionGraph.HostLayer.ANY);
+        var clamped = OreDistributionGraph.compute(List.of(surface.clipped(71, 319)), -64, 320);
+        assertEquals(71, clamped.effectiveMinY());
+        assertEquals(71, clamped.peakMinY());
+    }
+
+    @Test
     void trapezoidHeightPmfIsSymmetricSumsToOneAndMatchesPlateau() {
         double[] triangle = OreDistributionGraph.heightPmf(
             OreDistributionGraph.Shape.TRAPEZOID, -32, 32, 0, 1);

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.logging.LogUtils;
 import dev.latrox.resourceunified.NativeOrePlacements;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,12 +19,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
@@ -33,6 +36,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 
 /**
@@ -50,7 +56,9 @@ public final class OreDistributionScanner {
 
     private static final TagKey<Block> COMMON_ORES = TagKey.create(
         Registries.BLOCK, Identifier.fromNamespaceAndPath("c", "ores"));
-    private static final Set<String> KNOWN_ORE_PATHS = NativeOrePlacements.oreBlockPaths();
+    private static final class Catalogue {
+        static final Set<String> ORE_PATHS = NativeOrePlacements.oreBlockPaths();
+    }
 
     private OreDistributionScanner() {}
 
@@ -79,16 +87,46 @@ public final class OreDistributionScanner {
         Path csvPath
     ) {}
 
-    public static int runCommand(CommandSourceStack source, int requestedRadius) {
-        int radius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, requestedRadius));
-        ServerLevel level = source.getLevel();
-        BlockPos origin = BlockPos.containing(source.getPosition());
-        int centerChunkX = origin.getX() >> 4;
-        int centerChunkZ = origin.getZ() >> 4;
+    private record Job(CommandSourceStack source, Scan scan) {}
+    private static final Map<MinecraftServer, Job> JOBS = new ConcurrentHashMap<>();
 
-        ScanReport report = scan(level, centerChunkX, centerChunkZ, radius, FMLPaths.GAMEDIR.get().resolve("logs"));
+    public static void register() {
+        NeoForge.EVENT_BUS.addListener(OreDistributionScanner::tick);
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> JOBS.remove(event.getServer()));
+    }
+
+    public static int runCommand(CommandSourceStack source, int requestedRadius) {
+        BlockPos origin = BlockPos.containing(source.getPosition());
+        Scan scan = new Scan(source.getLevel(), origin.getX() >> 4, origin.getZ() >> 4, requestedRadius);
+        if (JOBS.putIfAbsent(source.getServer(), new Job(source, scan)) != null) {
+            source.sendFailure(Component.literal("ReSource: an ore scan is already running."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("ReSource: scanning loaded chunks only."), false);
+        return 1;
+    }
+
+    private static void tick(ServerTickEvent.Post event) {
+        Job job = JOBS.get(event.getServer());
+        if (job == null) return;
+        try {
+            // Access live palettes only on the server thread. Yield between chunks.
+            long start = System.nanoTime();
+            while (job.scan().step()) {
+                if (System.nanoTime() - start >= 3_000_000L) return;
+            }
+            JOBS.remove(event.getServer());
+            publish(job.source(), job.scan().finish(FMLPaths.GAMEDIR.get().resolve("logs")));
+        } catch (RuntimeException error) {
+            JOBS.remove(event.getServer());
+            LOGGER.warn("Could not complete ore scan", error);
+            job.source().sendFailure(Component.literal("ReSource: ore scan or report export failed. Check the server log."));
+        }
+    }
+
+    private static void publish(CommandSourceStack source, ScanReport report) {
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-            "ReSource ore scan [%s]: %d chunks (radius %d around %d,%d) in %dms -> %d total ore blocks across %d ore types.",
+            "ReSource ore scan [%s]: %d loaded chunks (radius %d around %d,%d) in %dms -> %d total ore blocks across %d ore types.",
             report.dimension(), report.totalChunksScanned(), report.radiusChunks(),
             report.centerChunkX(), report.centerChunkZ(), report.elapsedMs(),
             report.totalOreBlocks(), report.ores().size())), false);
@@ -118,13 +156,28 @@ public final class OreDistributionScanner {
         }
         source.sendSuccess(() -> Component.literal(
             "Saved reports: " + report.jsonPath().getFileName() + " and " + report.csvPath().getFileName()), false);
-        return report.totalChunksScanned();
     }
 
+    /** Synchronous server-thread API. Never loads or generates a chunk. */
     public static ScanReport scan(ServerLevel level, int centerChunkX, int centerChunkZ, int radius, Path logsDir) {
-        long startNanos = System.nanoTime();
-        int minSectionY = level.getMinY();
-        int totalChunks = (2 * radius + 1) * (2 * radius + 1);
+        Scan scan = new Scan(level, centerChunkX, centerChunkZ, radius);
+        while (scan.step()) { /* drain immediately for callers on the server thread */ }
+        return scan.finish(logsDir);
+    }
+
+    private static final class Scan {
+        private final long startNanos = System.nanoTime();
+        private final ServerLevel level;
+        private final int centerChunkX, centerChunkZ, radius;
+        private int cursor, totalChunks;
+        private long totalOreBlocks;
+
+        Scan(ServerLevel level, int centerChunkX, int centerChunkZ, int radius) {
+            this.level = level;
+            this.centerChunkX = centerChunkX;
+            this.centerChunkZ = centerChunkZ;
+            this.radius = Math.clamp(radius, 0, MAX_RADIUS);
+        }
 
         final class Acc {
             long total;
@@ -133,83 +186,90 @@ public final class OreDistributionScanner {
             int maxY = Integer.MIN_VALUE;
             final Map<Integer, Long> byY = new HashMap<>();
         }
-        Map<Identifier, Acc> statsByBlock = new HashMap<>();
-        Map<String, Long> totalsByMod = new TreeMap<>();
-        long totalOreBlocks = 0L;
+        private final Map<Identifier, Acc> statsByBlock = new HashMap<>();
+        private final Map<String, Long> totalsByMod = new TreeMap<>();
 
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                LevelChunk chunk = level.getChunk(centerChunkX + dx, centerChunkZ + dz);
-                Set<Identifier> seenInChunk = new HashSet<>();
-                LevelChunkSection[] sections = chunk.getSections();
-                for (int sIdx = 0; sIdx < sections.length; sIdx++) {
-                    LevelChunkSection section = sections[sIdx];
-                    if (section == null || section.hasOnlyAir() || !section.maybeHas(OreDistributionScanner::isOreState)) {
-                        continue;
-                    }
-                    int baseY = minSectionY + (sIdx << 4);
-                    for (int y = 0; y < 16; y++) {
-                        int worldY = baseY + y;
-                        for (int z = 0; z < 16; z++) {
-                            for (int x = 0; x < 16; x++) {
-                                BlockState state = section.getBlockState(x, y, z);
-                                if (!isOreState(state)) {
-                                    continue;
-                                }
-                                Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-                                Acc acc = statsByBlock.computeIfAbsent(blockId, ignored -> new Acc());
-                                acc.total++;
-                                if (worldY < acc.minY) acc.minY = worldY;
-                                if (worldY > acc.maxY) acc.maxY = worldY;
-                                acc.byY.merge(worldY, 1L, Long::sum);
-                                if (seenInChunk.add(blockId)) {
-                                    acc.chunks++;
-                                }
-                                totalsByMod.merge(blockId.getNamespace(), 1L, Long::sum);
-                                totalOreBlocks++;
+        boolean step() {
+            int side = 2 * radius + 1;
+            if (cursor >= side * side) return false;
+            int cx = centerChunkX + cursor / side - radius;
+            int cz = centerChunkZ + cursor % side - radius;
+            cursor++;
+            LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+            if (chunk == null) return true;
+            totalChunks++;
+            Set<Identifier> seenInChunk = new HashSet<>();
+            LevelChunkSection[] sections = chunk.getSections();
+            for (int sIdx = 0; sIdx < sections.length; sIdx++) {
+                LevelChunkSection section = sections[sIdx];
+                if (section == null || section.hasOnlyAir() || !section.maybeHas(OreDistributionScanner::isOreState)) {
+                    continue;
+                }
+                int baseY = level.getMinY() + (sIdx << 4);
+                for (int y = 0; y < 16; y++) {
+                    int worldY = baseY + y;
+                    for (int z = 0; z < 16; z++) {
+                        for (int x = 0; x < 16; x++) {
+                            BlockState state = section.getBlockState(x, y, z);
+                            if (!isOreState(state)) {
+                                continue;
                             }
+                            Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+                            Acc acc = statsByBlock.computeIfAbsent(blockId, ignored -> new Acc());
+                            acc.total++;
+                            if (worldY < acc.minY) acc.minY = worldY;
+                            if (worldY > acc.maxY) acc.maxY = worldY;
+                            acc.byY.merge(worldY, 1L, Long::sum);
+                            if (seenInChunk.add(blockId)) {
+                                acc.chunks++;
+                            }
+                            totalsByMod.merge(blockId.getNamespace(), 1L, Long::sum);
+                            totalOreBlocks++;
                         }
                     }
                 }
             }
+            return true;
         }
 
-        List<OreStats> ores = new ArrayList<>(statsByBlock.size());
-        for (var entry : statsByBlock.entrySet()) {
-            Acc acc = entry.getValue();
-            int peakY = acc.minY;
-            long peakCount = -1L;
-            TreeMap<Integer, Long> sortedY = new TreeMap<>(acc.byY);
-            for (var yEntry : sortedY.entrySet()) {
-                if (yEntry.getValue() > peakCount) {
-                    peakCount = yEntry.getValue();
-                    peakY = yEntry.getKey();
+        ScanReport finish(Path logsDir) {
+            List<OreStats> ores = new ArrayList<>(statsByBlock.size());
+            for (var entry : statsByBlock.entrySet()) {
+                Acc acc = entry.getValue();
+                int peakY = acc.minY;
+                long peakCount = -1L;
+                TreeMap<Integer, Long> sortedY = new TreeMap<>(acc.byY);
+                for (var yEntry : sortedY.entrySet()) {
+                    if (yEntry.getValue() > peakCount) {
+                        peakCount = yEntry.getValue();
+                        peakY = yEntry.getKey();
+                    }
                 }
+                ores.add(new OreStats(
+                    entry.getKey(),
+                    acc.total,
+                    acc.total / (double) totalChunks,
+                    acc.chunks,
+                    acc.minY,
+                    acc.maxY,
+                    peakY,
+                    Map.copyOf(sortedY)));
             }
-            ores.add(new OreStats(
-                entry.getKey(),
-                acc.total,
-                acc.total / (double) totalChunks,
-                acc.chunks,
-                acc.minY,
-                acc.maxY,
-                peakY,
-                Map.copyOf(sortedY)));
+            ores.sort(Comparator.comparingLong(OreStats::totalBlocks).reversed()
+                .thenComparing(s -> s.blockId().toString()));
+
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            Identifier dimId = level.dimension().identifier();
+            String safeDim = dimId.toString().replace(':', '_').replace('/', '_');
+            Path jsonPath = logsDir.resolve("resourceunified-ore-scan-" + safeDim + ".json");
+            Path csvPath = logsDir.resolve("resourceunified-ore-scan-" + safeDim + ".csv");
+
+            ScanReport report = new ScanReport(
+                dimId, centerChunkX, centerChunkZ, radius, totalChunks, totalOreBlocks, elapsedMs,
+                List.copyOf(ores), Map.copyOf(totalsByMod), jsonPath, csvPath);
+            writeReports(report);
+            return report;
         }
-        ores.sort(Comparator.comparingLong(OreStats::totalBlocks).reversed()
-            .thenComparing(s -> s.blockId().toString()));
-
-        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-        Identifier dimId = level.dimension().identifier();
-        String safeDim = dimId.toString().replace(':', '_').replace('/', '_');
-        Path jsonPath = logsDir.resolve("resourceunified-ore-scan-" + safeDim + ".json");
-        Path csvPath = logsDir.resolve("resourceunified-ore-scan-" + safeDim + ".csv");
-
-        ScanReport report = new ScanReport(
-            dimId, centerChunkX, centerChunkZ, radius, totalChunks, totalOreBlocks, elapsedMs,
-            List.copyOf(ores), Map.copyOf(totalsByMod), jsonPath, csvPath);
-        writeReports(report);
-        return report;
     }
 
     static boolean isOreState(BlockState state) {
@@ -231,10 +291,10 @@ public final class OreDistributionScanner {
         }
         Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         String path = id.getPath();
-        return KNOWN_ORE_PATHS.contains(path) || path.endsWith("_ore") || path.startsWith("ore_");
+        return Catalogue.ORE_PATHS.contains(path) || path.endsWith("_ore") || path.startsWith("ore_");
     }
 
-    private static void writeReports(ScanReport report) {
+    static void writeReports(ScanReport report) {
         try {
             Path parent = report.jsonPath().getParent();
             if (parent != null) {
@@ -245,6 +305,8 @@ public final class OreDistributionScanner {
             root.put("center_chunk", List.of(report.centerChunkX(), report.centerChunkZ()));
             root.put("radius_chunks", report.radiusChunks());
             root.put("chunks_scanned", report.totalChunksScanned());
+            int side = 2 * report.radiusChunks() + 1;
+            root.put("unloaded_chunks_skipped", side * side - report.totalChunksScanned());
             root.put("total_ore_blocks", report.totalOreBlocks());
             root.put("elapsed_ms", report.elapsedMs());
             root.put("totals_by_mod", report.totalsByMod());
@@ -276,7 +338,7 @@ public final class OreDistributionScanner {
             }
             Files.writeString(report.csvPath(), csv.toString(), StandardCharsets.UTF_8);
         } catch (IOException ex) {
-            LOGGER.warn("Unable to write ReSource ore scan reports", ex);
+            throw new UncheckedIOException("Unable to write ReSource ore scan reports", ex);
         }
     }
 }

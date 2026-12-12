@@ -490,6 +490,129 @@ public final class RecipeDeduplicator {
         List<JsonElement> slots
     ) {}
 
+    private record StoragePair(Identifier unit, Identifier packed) {}
+    private record Conversion(RecipeSignature recipe, boolean packing, int inputCount, int outputCount) {
+        int units() { return packing ? inputCount : outputCount; }
+        int blocks() { return packing ? outputCount : inputCount; }
+    }
+
+    /**
+     * Reconcile plain crafting conversions after projecting catalogue endpoints. A native
+     * four-unit packing recipe must not feed a nine-unit unpacking recipe. Only consider
+     * pairs declared by catalogue unpacking recipes, never infer them from item names.
+     * This balance check also runs when duplicate removal is disabled.
+     */
+    static Map<Identifier, Integer> alignPackingRatios(Map<Identifier, JsonElement> recipes,
+            SelectionResolver.RegistryView view, Set<Identifier> excluded, PackConfig config) {
+        var tags = new HashMap<Identifier, Set<Identifier>>();
+        var byOutput = catalogueStoragePairs(recipes, view, tags);
+        if (byOutput.isEmpty()) return Map.of();
+
+        Map<StoragePair, List<Conversion>> groups = new HashMap<>();
+        for (var entry : recipes.entrySet()) {
+            if (!(entry.getValue() instanceof JsonObject obj)) continue;
+            Identifier output = extractResultId(obj);
+            var pairs = byOutput.get(output);
+            if (pairs == null || !knownKeysOnly(obj.getAsJsonObject("result"), Set.of("id", "count"))) continue;
+            var conditions = evaluateConditions(obj.get("neoforge:conditions"), view, tags);
+            if (conditions.inactive()) continue;
+            var sig = extractSignature(entry.getKey(), obj, conditions, excluded, config);
+            if (sig == null || !(sig.type().equals("minecraft:crafting_shaped")
+                    || sig.type().equals("minecraft:crafting_shapeless"))) continue;
+            // Only resize grids with interchangeable slots. Preserve predicates, components,
+            // multi-ingredient recipes and independent machine yields.
+            var first = sig.slots().getFirst();
+            if (!sig.slots().stream().allMatch(first::equals)) continue;
+            var inputs = resolvePlainItemSet(first, view, tags);
+            if (inputs == null) continue;
+            var result = obj.getAsJsonObject("result");
+            int amount = result.has("count") ? result.get("count").getAsInt() : 1;
+            for (var pair : pairs) {
+                boolean packing = output.equals(pair.packed());
+                if (inputs.contains((packing ? pair.unit() : pair.packed()).toString())) {
+                    groups.computeIfAbsent(pair, ignored -> new ArrayList<>())
+                        .add(new Conversion(sig, packing, sig.slots().size(), amount));
+                }
+            }
+        }
+
+        Map<Identifier, Integer> changed = new TreeMap<>();
+        for (var entry : groups.entrySet()) {
+            int units = storageValue(entry.getValue());
+            if (units <= 0) continue;
+            for (var c : entry.getValue()) {
+                if (c.recipe().protectedEntry() || c.units() == (long) units * c.blocks()) continue;
+                if (!c.packing() && units * c.blocks() > view.maxStackSize(entry.getKey().unit())) continue;
+                var id = c.recipe().id();
+                var recipe = recipes.get(id).getAsJsonObject().deepCopy();
+                if (c.packing()) resizeGrid(recipe, c.recipe(), units);
+                else recipe.getAsJsonObject("result").addProperty("count", units * c.blocks());
+                recipes.put(id, recipe);
+                changed.put(id, units);
+            }
+        }
+        return changed;
+    }
+
+    private static Map<Identifier, Set<StoragePair>> catalogueStoragePairs(Map<Identifier, JsonElement> recipes,
+            SelectionResolver.RegistryView view, Map<Identifier, Set<Identifier>> tags) {
+        Map<Identifier, Set<StoragePair>> byOutput = new HashMap<>();
+        for (var entry : recipes.entrySet()) {
+            Identifier id = entry.getKey();
+            if (!id.getNamespace().equals(ReSource.ID)
+                    || !(id.getPath().startsWith("materials/packing/") || id.getPath().startsWith("unpacking/"))
+                    || !(entry.getValue() instanceof JsonObject obj)
+                    || !"minecraft:crafting_shapeless".equals(stringField(obj, "type"))
+                    || !(obj.get("ingredients") instanceof JsonArray inputs) || inputs.size() != 1
+                    || !(inputs.get(0) instanceof JsonPrimitive input) || !input.isString()
+                    || !(obj.get("result") instanceof JsonObject result) || result.size() != 2
+                    || !(result.get("count") instanceof JsonPrimitive count) || !count.isNumber()
+                    || (count.getAsDouble() != 4 && count.getAsDouble() != 9)
+                    || evaluateConditions(obj.get("neoforge:conditions"), view, tags).inactive()) continue;
+            Identifier packed = Identifier.tryParse(input.getAsString());
+            Identifier unit = extractResultId(obj);
+            if (unit == null || packed == null || packed.equals(unit)) continue;
+            var pair = new StoragePair(unit, packed);
+            byOutput.computeIfAbsent(unit, ignored -> new HashSet<>()).add(pair);
+            byOutput.computeIfAbsent(packed, ignored -> new HashSet<>()).add(pair);
+        }
+        return byOutput;
+    }
+
+    /** Prefer the higher four- or nine-unit value per item, accounting for batch outputs.
+     * A cheaper protected route bounds the return to prevent a repeatable gain. */
+    private static int storageValue(List<Conversion> conversions) {
+        int units = 0;
+        int limit = 9;
+        for (var c : conversions) {
+            if (c.units() == 9L * c.blocks()) units = 9;
+            else if (c.units() == 4L * c.blocks()) units = Math.max(units, 4);
+            if (c.recipe().protectedEntry() && c.packing()) limit = Math.min(limit, c.units() / c.blocks());
+        }
+        return Math.min(units, limit);
+    }
+
+    private static void resizeGrid(JsonObject recipe, RecipeSignature sig, int units) {
+        var ingredient = sig.slots().getFirst();
+        if (sig.ordered()) {
+            var keys = new JsonObject();
+            keys.add("#", ingredient);
+            recipe.add("key", keys);
+            var pattern = new JsonArray();
+            int width = units <= 4 ? Math.min(units, 2) : 3;
+            for (int left = units; left > 0; left -= width) {
+                int filled = Math.min(width, left);
+                pattern.add("#".repeat(filled) + " ".repeat(width - filled));
+            }
+            recipe.add("pattern", pattern);
+        } else {
+            var slots = new JsonArray();
+            for (int i = 0; i < units; i++) slots.add(ingredient);
+            recipe.add("ingredients", slots);
+        }
+        recipe.getAsJsonObject("result").remove("count");
+    }
+
     private static void deduplicateCoveredRecipes(Map<Identifier, JsonElement> recipes,
                                                   Set<Identifier> affectedOutputs,
                                                   Set<Identifier> rewrittenRecipes,

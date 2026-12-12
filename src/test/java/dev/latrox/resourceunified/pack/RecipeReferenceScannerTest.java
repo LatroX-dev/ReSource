@@ -1,9 +1,12 @@
 package dev.latrox.resourceunified.pack;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -16,6 +19,34 @@ import static org.junit.jupiter.api.Assertions.*;
 class RecipeReferenceScannerTest {
     private static Identifier id(String raw) {
         return Identifier.parse(raw);
+    }
+
+    @Test
+    void preservesExactPlayerAndCrafterCriteriaButSkipsAutomaticRecipeBookUnlocks() {
+        Set<Identifier> found = new HashSet<>();
+        RecipeReferenceScanner.extractAdvancementCriteria("""
+            {"parent":"minecraft:recipes/root","criteria":{
+              "unlock":{"trigger":"minecraft:recipe_unlocked","conditions":{"recipe":"example:book"}},
+              "player":{"trigger":"minecraft:recipe_crafted","conditions":{"recipe_id":"example:tin_shaped"}},
+              "auto":{"trigger":"minecraft:crafter_recipe_crafted","conditions":{"recipe_id":"example:auto"}},
+              "unrelated":{"trigger":"example:other","conditions":{"recipe_id":"example:unrelated"}}
+            },"rewards":{"recipes":["example:book"]}}
+            """, found);
+        assertEquals(Set.of(id("example:tin_shaped"), id("example:auto")), found);
+
+        var recipes = new LinkedHashMap<Identifier, JsonElement>();
+        recipes.put(id("example:tin_shaped"), JsonParser.parseString("""
+            {"type":"minecraft:crafting_shaped","pattern":["ab"],
+             "key":{"a":"minecraft:blue_wool","b":"minecraft:apple"},"result":{"id":"resourceunified:tin_ingot"}}
+            """));
+        recipes.put(id("example:other"), JsonParser.parseString("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["minecraft:blue_wool","minecraft:apple"],
+             "result":{"id":"resourceunified:tin_ingot"}}
+            """));
+        RecipeDeduplicator.deduplicate(recipes, Set.of(id("resourceunified:tin_ingot")), Set.of(),
+            null, null, found, PackConfig.DEFAULT);
+        assertTrue(recipes.containsKey(id("example:tin_shaped")));
+        assertTrue(recipes.containsKey(id("example:other")));
     }
 
     @Test

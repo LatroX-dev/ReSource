@@ -11,6 +11,7 @@ import dev.latrox.resourceunified.migration.retire.RetiredMining;
 import dev.latrox.resourceunified.pack.CustomMaterialRegistry;
 import dev.latrox.resourceunified.pack.MaterialSelectionLootModifier;
 import dev.latrox.resourceunified.pack.PackConfig;
+import dev.latrox.resourceunified.pack.OreDistributionScanner;
 import dev.latrox.resourceunified.pack.PackGameplayHooks;
 import dev.latrox.resourceunified.pack.PackIdentitySync;
 import dev.latrox.resourceunified.pack.PackVirtualResources;
@@ -135,6 +136,7 @@ public final class ReSource {
         DeferredOreWrites.register(bus);
         OreAvailability.register(bus);
         PackGameplayHooks.register(loaded);
+        OreDistributionScanner.register();
         if (FMLEnvironment.getDist().isClient()) {
             ReSourceClientInit.register(container);
         }

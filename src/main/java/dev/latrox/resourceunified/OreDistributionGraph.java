@@ -55,6 +55,23 @@ public final class OreDistributionGraph {
             return new FeatureContribution(Shape.SAMPLED, minY, maxY, 0, 1, weight, hostLayer, pmf);
         }
 
+        /** One-sided limits reject attempts. Keep the original peak and reduce this feature's
+         * relative weight by the lost probability mass when combining it with other features. */
+        FeatureContribution clipped(int lo, int hi) {
+            lo = Math.max(lo, minY);
+            hi = Math.min(hi, maxY);
+            if (lo > hi) return sampled(lo, new double[0], 0, hostLayer);
+            if (lo == minY && hi == maxY) return this;
+            if (shape == Shape.SURFACE)
+                return new FeatureContribution(shape, lo, hi, plateau, inner, weight, hostLayer);
+            double[] original = shape == Shape.SAMPLED ? normalizedSampledPmf(sampledPmf)
+                : heightPmf(shape, minY, maxY, plateau, inner);
+            if (original.length == 0) return sampled(lo, new double[0], 0, hostLayer);
+            double[] retained = Arrays.copyOfRange(original, lo - minY, hi - minY + 1);
+            double remaining = Arrays.stream(retained).sum();
+            return sampled(lo, retained, weight * remaining, hostLayer);
+        }
+
         @Override
         public double[] sampledPmf() {
             return sampledPmf == null ? null : sampledPmf.clone();
@@ -87,7 +104,7 @@ public final class OreDistributionGraph {
         for (FeatureContribution c : contributions) {
             if (c.weight() <= 0.0) continue;
             if (c.shape() == Shape.SURFACE) {
-                addSurfaceDistribution(weighted, unweighted, worldMinY, worldMaxInclusive, c.weight(), c.hostLayer());
+                addSurfaceDistribution(weighted, unweighted, worldMinY, worldMaxInclusive, c);
                 continue;
             }
             int lo = Math.min(c.minY(), c.maxY());
@@ -321,7 +338,7 @@ public final class OreDistributionGraph {
 
     private static void addSurfaceDistribution(double[] weighted, double[] unweighted,
                                                int worldMinY, int worldMaxInclusive,
-                                               double weight, HostLayer hostLayer) {
+                                               FeatureContribution contribution) {
         // Approximate Overworld surface terrain / riverbed heights around sea level (Y 62..68).
         int center = Math.max(worldMinY, Math.min(worldMaxInclusive, 64));
         int lo = Math.max(worldMinY, center - 10);
@@ -335,9 +352,9 @@ public final class OreDistributionGraph {
             sum += v;
         }
         if (sum <= EPSILON) return;
-        for (int y = lo; y <= hi; y++) {
-            double base = weight * (raw[y - lo] / sum);
-            weighted[y - worldMinY] += base * hostFactor(hostLayer, y);
+        for (int y = Math.max(lo, contribution.minY()); y <= Math.min(hi, contribution.maxY()); y++) {
+            double base = contribution.weight() * (raw[y - lo] / sum);
+            weighted[y - worldMinY] += base * hostFactor(contribution.hostLayer(), y);
             unweighted[y - worldMinY] += base;
         }
     }

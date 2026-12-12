@@ -62,6 +62,11 @@ public final class DeferredOreWrites {
         }
     }
 
+    public static NativeOrePlacements.@Nullable OreOutputs filter() {
+        var current = ACTIVE.get();
+        return current != null && current.filtered() ? current : null;
+    }
+
     public interface BoundSection {
         void resourceunified$bind(@Nullable WeakReference<ProtoChunk> owner, int relativeY);
     }

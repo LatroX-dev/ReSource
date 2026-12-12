@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.7
+
+- Fixed a salt duplication loop by reconciling simple packing and unpacking recipes. Recipes needed by crafting advancements now survive deduplication.
+- Applied ore rules separately to stone and deepslate variants. Broad selectors preserve ordinary rock and gravel. Vanilla giant copper and iron veins now respect disabling, thinning and height limits.
+- Corrected ore graphs for fixed heights, one-sided limits and the highest included layer.
+- Aligned standalone migration with the active provider settings, including `explicit_only`. Preserved original suppliers for unchanged entries in Dank Storage, AE2 OmniCells and Beyond Dimensions.
+- Added before-and-after material counts to migration previews. Fixed stale success messages, restricted access to migration results and improved cleanup after rollback.
+- Changed `scan-ores` to spread work across ticks, skip unloaded chunks and report export failures.
+
 ## 0.9.6
 
 - **More Accurate Ore Generation Graphs:** Fixed high-altitude veins (above `Y = 7`) leaking into Overworld deepslate ore graphs (and deep veins leaking into stone ore graphs) when a mod lists both rock types on the same feature.

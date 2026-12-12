@@ -144,12 +144,8 @@ public final class MigrationUi {
                 payload.action(), player.getGameProfile().name(), player.getStringUUID());
             player.sendSystemMessage(MigrationUiText.FEEDBACK_DENIED.text());
             if (player.connection.hasChannel(MigrationUiPayloads.ActionFeedback.TYPE)) {
-                MigrationUiState.ReceiptSnapshot receipt = MigrationUiState.readLastResult(worldRoot);
                 PacketDistributor.sendToPlayer(player, new MigrationUiPayloads.ActionFeedback(
-                    MigrationUiPayloads.FeedbackKind.DENIED,
-                    receipt.status(),
-                    receipt.text(),
-                    receipt.pendingTransaction()));
+                    MigrationUiPayloads.FeedbackKind.DENIED, MigrationUiPayloads.LastResultStatus.NONE, "", false));
             }
             return;
         }

@@ -194,16 +194,28 @@ final class MigrationUiState {
         }
     }
 
+    // A successful receipt contains the unique run directory of its backup. A failure
+    // opening the history directory itself can leave the previous receipt untouched.
+    static ReceiptSnapshot resultForAttempt(ReceiptSnapshot previous, ReceiptSnapshot result, boolean remove) {
+        var expected = remove ? MigrationUiPayloads.LastResultStatus.READY_REMOVE
+                              : MigrationUiPayloads.LastResultStatus.READY_INSTALL;
+        if (result.status() == MigrationUiPayloads.LastResultStatus.READY_INSTALL
+                || result.status() == MigrationUiPayloads.LastResultStatus.READY_REMOVE) {
+            if (result.status() != expected || previous.equals(result)) return ReceiptSnapshot.EMPTY;
+        }
+        return result;
+    }
+
     static MigrationUiPayloads.LastResultStatus classifyReceipt(String text) {
         if (text == null || text.isBlank()) {
             return MigrationUiPayloads.LastResultStatus.NONE;
         }
         int nl = text.indexOf('\n');
         String firstLine = (nl >= 0 ? text.substring(0, nl) : text).trim();
-        if (firstLine.startsWith("READY install")) {
+        if (firstLine.equals("READY install")) {
             return MigrationUiPayloads.LastResultStatus.READY_INSTALL;
         }
-        if (firstLine.startsWith("READY remove")) {
+        if (firstLine.equals("READY remove")) {
             return MigrationUiPayloads.LastResultStatus.READY_REMOVE;
         }
         if (firstLine.startsWith("REFUSED")) {

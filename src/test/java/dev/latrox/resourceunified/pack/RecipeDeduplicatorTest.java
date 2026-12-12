@@ -20,6 +20,103 @@ class RecipeDeduplicatorTest {
         return JsonParser.parseString(text);
     }
 
+    private static final SelectionResolver.RegistryView STORAGE_VIEW = new SelectionResolver.RegistryView() {
+        @Override public boolean isModLoaded(String modId) { return !modId.equals("absent"); }
+        @Override public boolean itemExists(Identifier id) { return true; }
+        @Override public List<Identifier> tagItems(Identifier tag) {
+            return switch (tag.toString()) {
+                case "c:dusts/salt" -> List.of(id("resourceunified:salt_dust"), id("mekanism:salt"));
+                case "c:storage_blocks/salt" -> List.of(id("mekanism:block_salt"));
+                default -> List.of();
+            };
+        }
+        @Override public ComponentGuard.CheckResult checkPrototype(Identifier s, Identifier t, Set<Identifier> ig) {
+            return ComponentGuard.CheckResult.OK;
+        }
+    };
+
+    private static Map<Identifier, JsonElement> saltRecipes() {
+        Map<Identifier, JsonElement> recipes = new LinkedHashMap<>();
+        recipes.put(id("resourceunified:materials/packing/salt_block_to_salt_dust"), json("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["mekanism:block_salt"],
+             "result":{"id":"resourceunified:salt_dust","count":9}}
+            """));
+        recipes.put(id("mekanism:storage_blocks/salt"), json("""
+            {"type":"minecraft:crafting_shaped","pattern":["##","##"],"key":{"#":"#c:dusts/salt"},
+             "result":{"id":"mekanism:block_salt"}}
+            """));
+        recipes.put(id("resourceunified:retired_ato/crafting/salt/block_to_dust"), json("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["#c:storage_blocks/salt"],
+             "result":{"id":"resourceunified:salt_dust","count":9}}
+            """));
+        return recipes;
+    }
+
+    @Test
+    void reconcilesNativeAndCatalogueStorageWithoutRequiringDeduplication() {
+        var recipes = saltRecipes();
+        recipes.put(id("other:batch"), json("""
+            {"type":"minecraft:crafting_shaped","pattern":["###","###","## "],"key":{"#":"#c:dusts/salt"},
+             "result":{"id":"mekanism:block_salt","count":2}}
+            """));
+        recipes.put(id("other:unpack"), json("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["mekanism:block_salt"],
+             "result":{"id":"resourceunified:salt_dust","count":4}}
+            """));
+        recipes.put(id("mekanism:enriching/salt"), json("""
+            {"type":"mekanism:enriching","input":{"ingredient":"mekanism:block_salt","count":1},
+             "output":{"id":"resourceunified:salt_dust","count":4}}
+            """));
+        recipes.put(id("other:inactive"), json("""
+            {"type":"minecraft:crafting_shaped","pattern":["##","##"],"key":{"#":"#c:dusts/salt"},
+             "neoforge:conditions":[{"type":"neoforge:mod_loaded","modid":"absent"}],
+             "result":{"id":"mekanism:block_salt"}}
+            """));
+        var changed = RecipeDeduplicator.alignPackingRatios(recipes, STORAGE_VIEW, Set.of(), PackConfig.DEFAULT);
+        assertEquals(Map.of(id("mekanism:storage_blocks/salt"), 9, id("other:batch"), 9, id("other:unpack"), 9), changed);
+        for (String name : List.of("mekanism:storage_blocks/salt", "other:batch")) {
+            var packed = recipes.get(id(name)).getAsJsonObject();
+            assertEquals(json("[\"###\",\"###\",\"###\"]"), packed.get("pattern"));
+            assertEquals("#c:dusts/salt", packed.getAsJsonObject("key").get("#").getAsString());
+            assertFalse(packed.getAsJsonObject("result").has("count"));
+        }
+        assertEquals(9, recipes.get(id("other:unpack")).getAsJsonObject().getAsJsonObject("result").get("count").getAsInt());
+        assertTrue(RecipeDeduplicator.alignPackingRatios(recipes, STORAGE_VIEW, Set.of(), PackConfig.DEFAULT).isEmpty());
+    }
+
+    @Test
+    void protectedPackingCostLimitsBothUnpackingRoutes() {
+        var recipes = saltRecipes();
+        var changed = RecipeDeduplicator.alignPackingRatios(recipes, STORAGE_VIEW,
+            Set.of(id("mekanism:storage_blocks/salt")), PackConfig.DEFAULT);
+        assertEquals(Map.of(id("resourceunified:materials/packing/salt_block_to_salt_dust"), 4,
+            id("resourceunified:retired_ato/crafting/salt/block_to_dust"), 4), changed);
+        assertEquals(json("[\"##\",\"##\"]"), recipes.get(id("mekanism:storage_blocks/salt")).getAsJsonObject().get("pattern"));
+    }
+
+    @Test
+    void prefersHigherNativeValueWithoutTouchingOtherMaterialsOrComponentOutputs() {
+        Map<Identifier, JsonElement> recipes = new LinkedHashMap<>();
+        recipes.put(id("resourceunified:materials/packing/amber_block_to_amber_gem"), json("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["example:amber_block"],
+             "result":{"id":"resourceunified:amber_gem","count":4}}
+            """));
+        recipes.put(id("example:packed_amber"), json("""
+            {"type":"minecraft:crafting_shaped","pattern":["mmm","mmm","mmm"],
+             "key":{"m":"resourceunified:amber_gem"},"result":{"id":"example:amber_block"}}
+            """));
+        recipes.put(id("example:custom_amber"), json("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["example:amber_block"],
+             "result":{"id":"resourceunified:amber_gem","count":2,"components":{"example:special":true}}}
+            """));
+        recipes.put(id("example:other"), json("""
+            {"type":"minecraft:crafting_shapeless","ingredients":["example:other_block"],
+             "result":{"id":"resourceunified:amber_gem","count":5}}
+            """));
+        var changed = RecipeDeduplicator.alignPackingRatios(recipes, STORAGE_VIEW, Set.of(), PackConfig.DEFAULT);
+        assertEquals(Map.of(id("resourceunified:materials/packing/amber_block_to_amber_gem"), 9), changed);
+    }
+
     @Test
     void deduplicatesIdenticalShapedRecipesWithDifferentKeySymbolsAndPrefersResourceUnified() {
         Map<Identifier, JsonElement> recipes = new LinkedHashMap<>();

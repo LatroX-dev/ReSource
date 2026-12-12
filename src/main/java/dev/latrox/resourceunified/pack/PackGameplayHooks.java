@@ -599,6 +599,12 @@ public final class PackGameplayHooks {
                 }
             }
         }
+        RecipeDeduplicator.alignPackingRatios(jsons, view, excludedRecipes, config).forEach((id, units) -> {
+            if (rewrittenIds.add(id)) RECIPES_REWRITTEN.incrementAndGet();
+            if (REWRITTEN_RECIPE_SAMPLES.size() < 200) {
+                REWRITTEN_RECIPE_SAMPLES.put(id.toString(), "storage conversion: " + units + " units per packed item");
+            }
+        });
         if (config.defaults().deduplicateRecipes()) {
             var affectedOutputs = new java.util.HashSet<Identifier>(activeForms);
             replacements.values().forEach(t -> affectedOutputs.add(t.targetId()));

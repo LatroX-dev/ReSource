@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,8 +29,8 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
- * Discovers recipe IDs explicitly referenced by questbooks and in-game guidebooks so recipe
- * deduplication prefers those IDs as survivors instead of breaking quest or book displays.
+ * Discovers recipe IDs explicitly referenced by advancements, questbooks and in-game
+ * guidebooks so recipe deduplication preserves their targets.
  *
  * <p>Covers standard modpack formats (Embers Questing, FTB Quests, Patchouli, Modonomicon,
  * GuideME / AE2 Guide) across active datapacks, mod JAR guidebook assets, and instance config /
@@ -72,6 +73,7 @@ public final class RecipeReferenceScanner {
     public static void refresh(@Nullable ResourceManager resourceManager, @Nullable Path gameDir) {
         Set<Identifier> found = new HashSet<>();
         if (resourceManager != null) {
+            scanResourceManager(resourceManager, "advancement", found);
             scanResourceManager(resourceManager, "modonomicon", found);
             scanResourceManager(resourceManager, "patchouli_books", found);
             scanResourceManager(resourceManager, "guides", found);
@@ -87,7 +89,7 @@ public final class RecipeReferenceScanner {
         }
         referencedRecipes = Set.copyOf(found);
         if (!found.isEmpty()) {
-            LOGGER.info("ReSource detected {} quest/guidebook recipe reference(s) protected during deduplication",
+            LOGGER.info("ReSource detected {} advancement/quest/guidebook recipe reference(s) protected during deduplication",
                 found.size());
         }
     }
@@ -101,13 +103,39 @@ public final class RecipeReferenceScanner {
             String path = entry.getKey().getPath().toLowerCase(Locale.ROOT);
             try (var reader = entry.getValue().openAsReader()) {
                 String text = readAll(reader);
-                if (path.endsWith(".json")) {
+                if ("advancement".equals(rootDir)) {
+                    extractAdvancementCriteria(text, out);
+                } else if (path.endsWith(".json")) {
                     extractFromJson(text, out);
                 } else if (path.endsWith(".md")) {
                     extractFromMarkdown(text, out);
                 }
             } catch (Exception ignored) {
-                // Malformed or unreadable external guidebook data must never break reload.
+                // Minecraft reports malformed advancement data during its own reload.
+            }
+        }
+    }
+
+    /** A recipe book unlock rewards a recipe. A crafted criterion checks its exact ID. */
+    static void extractAdvancementCriteria(String text, Set<Identifier> out) {
+        if (!text.contains("recipe_crafted") && !text.contains("recipe_unlocked")) return;
+        if (!(JsonParser.parseString(text) instanceof JsonObject advancement)
+                || !(advancement.get("criteria") instanceof JsonObject criteria)) return;
+        boolean bookUnlock = advancement.get("parent") instanceof JsonPrimitive parent
+            && parent.getAsString().equals("minecraft:recipes/root") && !advancement.has("display");
+        for (var value : criteria.asMap().values()) {
+            if (!(value instanceof JsonObject criterion)
+                    || !(criterion.get("trigger") instanceof JsonPrimitive trigger)
+                    || !(criterion.get("conditions") instanceof JsonObject conditions)) continue;
+            var raw = switch (trigger.getAsString()) {
+                case "minecraft:recipe_crafted", "minecraft:crafter_recipe_crafted",
+                     "recipe_crafted", "crafter_recipe_crafted" -> conditions.get("recipe_id");
+                case "minecraft:recipe_unlocked", "recipe_unlocked" -> bookUnlock ? null : conditions.get("recipe");
+                default -> null;
+            };
+            if (raw instanceof JsonPrimitive name && name.isString()) {
+                var id = Identifier.tryParse(name.getAsString());
+                if (id != null) out.add(id);
             }
         }
     }

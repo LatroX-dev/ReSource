@@ -66,6 +66,7 @@ import net.neoforged.neoforge.event.TagsUpdatedEvent;
 public final class NativeOrePlacements {
     private static final Set<String> VEINS = Set.of("minecraft:ore", "minecraft:scattered_ore",
         "minecraft:replace_single_block", "mekanism:ore", "mekanism:ore_retrogen");
+    private static final Identifier RESOURCE_NODE = Identifier.parse("oritech:resource_node");
     private static final Set<String> DISKS = Set.of("minecraft:disk", "mekanism:disk");
     private static final Map<String, Set<String>> ORES = readOreFamilies();
     private static final Set<Identifier> CONFIG_SWITCHES = Set.of(Identifier.parse("mekanism:disableable"),
@@ -169,8 +170,46 @@ public final class NativeOrePlacements {
     private record HostChoice(Predicate<BlockState> matches, BlockState target) {}
 
     public static final class OreOutputs {
-        private final Map<BlockState, BlockState> fixed = new IdentityHashMap<>();
-        private final Map<BlockState, List<HostChoice>> byHost = new IdentityHashMap<>();
+        private final Map<BlockState, BlockState> fixed;
+        private final Map<BlockState, List<HostChoice>> byHost;
+        private final Map<Identifier, Set<Identifier>> allowed;
+        private final boolean allowAuxiliary;
+        private final boolean nativeOnly;
+
+        public OreOutputs() {
+            fixed = new IdentityHashMap<>();
+            byHost = new IdentityHashMap<>();
+            allowed = Map.of();
+            allowAuxiliary = true;
+            nativeOnly = false;
+        }
+
+        private OreOutputs(OreOutputs base, List<Output> declared, Set<Output> selected, boolean allowAuxiliary) {
+            this.fixed = base.fixed;
+            this.byHost = base.byHost;
+            this.allowAuxiliary = allowAuxiliary;
+            this.nativeOnly = base == generic;
+            allowed = new HashMap<>();
+            for (var output : declared) {
+                var ids = allowed.computeIfAbsent(output.source(), ignored -> new HashSet<>());
+                if (selected.contains(output)) ids.add(output.visible());
+            }
+        }
+
+        boolean filtered() {
+            return !allowed.isEmpty();
+        }
+
+        /** Only mixed-output features need a write filter. Resolve the host exactly as in deferred projection. */
+        public boolean accepts(BlockState source, BlockState previous) {
+            var id = BuiltInRegistries.BLOCK.getKey(source.getBlock());
+            var selected = allowed.get(id);
+            if (selected == null) return allowAuxiliary;
+            if (selected.isEmpty()) return false;
+            // Custom boulders expose the native output only, with generic projection applied later.
+            var mapped = nativeOnly ? null : target(source, previous);
+            return selected.contains(mapped == null ? id : BuiltInRegistries.BLOCK.getKey(mapped.getBlock()));
+        }
 
         public BlockState target(BlockState source, BlockState oldHost) {
             var target = fixed.get(source);
@@ -292,30 +331,82 @@ public final class NativeOrePlacements {
     }
 
     private static final Map<ConfiguredFeature<?, ?>, NativePlacement> NATIVE = new MapMaker().weakKeys().makeMap();
-    private static final Map<ConfiguredFeature<?, ?>, Set<Identifier>> DECLARED_ORES = new MapMaker().weakKeys().makeMap();
+    /** One original/canonical pair per target, never a union of different host variants. */
+    private record Output(Identifier source, Identifier visible) {
+        Output(Identifier id) { this(id, id); }
+
+        Set<Identifier> aliases() {
+            return source.equals(visible) ? Set.of(source) : Set.of(source, visible);
+        }
+    }
+
+    private static final Map<ConfiguredFeature<?, ?>, List<Output>> DECLARED_ORES = new MapMaker().weakKeys().makeMap();
 
     public static NativePlacement naturalPlacement(ConfiguredFeature<?, ?> feature) {
         return NATIVE.get(feature);
     }
 
-    /** Returns the ore block IDs (original and canonical) placed by this feature, cached per instance. */
+    private static List<Output> outputsOf(ConfiguredFeature<?, ?> feature) {
+        return DECLARED_ORES.computeIfAbsent(feature, key -> {
+            List<OreConfiguration.TargetBlockState> targets;
+            if (key.config() instanceof OreConfiguration ore) targets = ore.targetStates;
+            else if (key.config() instanceof ReplaceBlockConfiguration replace) targets = replace.targetStates;
+            else return List.of();
+            return targets.stream().map(t -> new Output(BuiltInRegistries.BLOCK.getKey(t.state.getBlock()))).toList();
+        });
+    }
+
     public static Set<Identifier> declaredOres(ConfiguredFeature<?, ?> feature) {
-        Set<Identifier> cached = DECLARED_ORES.get(feature);
-        if (cached != null) return cached;
-        Set<Identifier> found = new HashSet<>();
-        var cfg = feature.config();
-        if (cfg instanceof OreConfiguration oreCfg) {
-            for (var target : oreCfg.targetStates) {
-                found.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()));
-            }
-        } else if (cfg instanceof ReplaceBlockConfiguration replaceCfg) {
-            for (var target : replaceCfg.targetStates) {
-                found.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()));
-            }
+        var ids = new HashSet<Identifier>();
+        for (var output : outputsOf(feature)) ids.addAll(output.aliases());
+        return Set.copyOf(ids);
+    }
+
+    public record PlacementPass(WorldgenConfig.EffectiveSetting setting, OreOutputs outputs) {}
+
+    private record Plan(WorldgenConfig config, Map<Identifier, WorldgenConfig.EffectiveSetting> settings,
+                        List<PlacementPass> passes) {
+        WorldgenConfig.EffectiveSetting setting(Identifier id) {
+            return settings.getOrDefault(id, WorldgenConfig.EffectiveSetting.UNCHANGED);
         }
-        Set<Identifier> immutable = found.isEmpty() ? Set.of() : Set.copyOf(found);
-        DECLARED_ORES.put(feature, immutable);
-        return immutable;
+    }
+
+    private static final Map<ConfiguredFeature<?, ?>, Map<Identifier, Plan>> PLANS = new MapMaker().weakKeys().makeMap();
+
+    private static Plan plan(ConfiguredFeature<?, ?> feature, WorldgenConfig config, Identifier dimension) {
+        var byDimension = PLANS.computeIfAbsent(feature, ignored -> new java.util.concurrent.ConcurrentHashMap<>());
+        var cached = byDimension.get(dimension);
+        if (cached != null && cached.config() == config) return cached;
+        var settings = new HashMap<Identifier, WorldgenConfig.EffectiveSetting>();
+        var declared = outputsOf(feature);
+        var groups = new java.util.LinkedHashMap<WorldgenConfig.EffectiveSetting, Set<Output>>();
+        for (var output : declared) {
+            var setting = config.resolveLive(output.aliases(), dimension);
+            settings.merge(output.visible(), setting, (first, next) -> first.enabled() ? first : next);
+            if (setting.enabled()) groups.computeIfAbsent(setting, ignored -> new HashSet<>()).add(output);
+        }
+        // Oritech combines weighted surface boulders with an independent resource node and overlay.
+        // Leave those writes in the original pass, even if all boulder ores are disabled.
+        boolean node = !declared.isEmpty() && RESOURCE_NODE.equals(BuiltInRegistries.FEATURE.getKey(feature.feature()));
+        if (node) groups.putIfAbsent(WorldgenConfig.EffectiveSetting.UNCHANGED, Set.of());
+        var passes = new ArrayList<PlacementPass>();
+        var nativePlacement = naturalPlacement(feature);
+        var base = nativePlacement == null ? genericOutputs() : nativePlacement.outputs();
+        if (settings.isEmpty()) passes.add(new PlacementPass(WorldgenConfig.EffectiveSetting.UNCHANGED, base));
+        groups.forEach((setting, selected) -> {
+            boolean auxiliary = !setting.modified();
+            boolean all = (!node || auxiliary) && selected.containsAll(declared);
+            passes.add(new PlacementPass(setting, all ? base : new OreOutputs(base, declared, selected, auxiliary)));
+        });
+        // The unmodified outputs consume exactly the same random stream as in the original feature.
+        passes.sort(java.util.Comparator.comparing(pass -> pass.setting().modified()));
+        var plan = new Plan(config, Map.copyOf(settings), List.copyOf(passes));
+        byDimension.put(dimension, plan);
+        return plan;
+    }
+
+    public static List<PlacementPass> passes(ConfiguredFeature<?, ?> feature, WorldgenConfig config, Identifier dimension) {
+        return plan(feature, config, dimension).passes();
     }
 
     private static void addNonEmptyBlockId(String raw, Set<Identifier> out) {
@@ -352,34 +443,40 @@ public final class NativeOrePlacements {
                     }
                     return decoder.decode(ops, input).map(decoded -> {
                         if (!declared.isEmpty()) {
-                            DECLARED_ORES.put((ConfiguredFeature<?, ?>) decoded.getFirst(), Set.copyOf(declared));
+                            DECLARED_ORES.put((ConfiguredFeature<?, ?>) decoded.getFirst(), declared.stream().map(Output::new).toList());
                         }
                         return decoded;
                     });
                 }
                 if (!VEINS.contains(type) && !DISKS.contains(type)) return decoder.decode(ops, input);
-                var declared = new HashSet<Identifier>();
-                visitOutputs(json, (state, predicate) -> addNonEmptyBlockId(text(state, "Name"), declared));
+                var declared = new ArrayList<Output>();
+                visitOutputs(json, (state, predicate) -> {
+                    var id = Identifier.tryParse(text(state, "Name"));
+                    if (id != null) declared.add(new Output(id));
+                });
                 var canonical = json.deepCopy();
                 var context = ConditionalOps.retrieveContext().codec().parse(ops, ops.emptyMap()).getOrThrow();
                 var outputs = remap(canonical, context);
                 if (outputs.isEmpty()) {
                     return decoder.decode(ops, input).map(decoded -> {
                         if (!declared.isEmpty()) {
-                            DECLARED_ORES.put((ConfiguredFeature<?, ?>) decoded.getFirst(), Set.copyOf(declared));
+                            DECLARED_ORES.put((ConfiguredFeature<?, ?>) decoded.getFirst(), List.copyOf(declared));
                         }
                         return decoded;
                     });
                 }
-                visitOutputs(canonical, (state, predicate) -> addNonEmptyBlockId(text(state, "Name"), declared));
-                Set<Identifier> allDeclared = Set.copyOf(declared);
+                var paired = new ArrayList<Output>();
+                visitOutputs(canonical, (state, predicate) -> {
+                    var id = Identifier.tryParse(text(state, "Name"));
+                    if (id != null) paired.add(new Output(declared.get(paired.size()).source(), id));
+                });
                 return decoder.decode(ops, input).flatMap(source ->
                     decoder.decode(ops, (A) canonical).map(target -> {
                         var targetFeature = (ConfiguredFeature<?, ?>) target.getFirst();
                         NATIVE.put(targetFeature,
                             new NativePlacement((ConfiguredFeature<?, ?>) source.getFirst(), outputs));
-                        if (!allDeclared.isEmpty()) {
-                            DECLARED_ORES.put(targetFeature, allDeclared);
+                        if (!paired.isEmpty()) {
+                            DECLARED_ORES.put(targetFeature, List.copyOf(paired));
                         }
                         return target;
                     }));
@@ -497,7 +594,7 @@ public final class NativeOrePlacements {
     /** Possible ore blocks and mining drops in this server's active dimensions and data packs. */
     public static Set<Identifier> collectNaturalItems(MinecraftServer server) {
         var outputs = new HashSet<Identifier>();
-        var features = Collections.newSetFromMap(new IdentityHashMap<ConfiguredFeature<?, ?>, Boolean>());
+        var features = new IdentityHashMap<ConfiguredFeature<?, ?>, Set<Identifier>>();
         var ops = server.registryAccess().createSerializationContext(JsonOps.INSTANCE);
         var wgConfig = WorldgenConfig.active();
         for (var level : server.getAllLevels()) {
@@ -510,25 +607,23 @@ public final class NativeOrePlacements {
                         if (placements.add(placed) && enabled(level, placed)) {
                             placed.getFeatures().forEach(holder -> {
                                 var feature = holder.value();
-                                if (!wgConfig.isEmpty()) {
-                                    var setting = wgConfig.resolveLive(declaredOres(feature), dimId);
-                                    if (!setting.enabled() || setting.countMultiplier() <= 0.0) return;
-                                }
-                                features.add(feature);
+                                features.computeIfAbsent(feature, ignored -> new HashSet<>()).add(dimId);
                             });
                         }
                     }
                 }
             }
         }
-        for (var feature : features) {
+        for (var feature : features.keySet()) {
+            Predicate<Identifier> allowed = id -> wgConfig.isEmpty() || features.get(feature).stream()
+                .anyMatch(dim -> plan(feature, wgConfig, dim).setting(id).enabled());
             String type = BuiltInRegistries.FEATURE.getKey(feature.feature()).toString();
             if (!VEINS.contains(type) && !DISKS.contains(type)
                     && !type.equals("oritech:uranium_patch") && !type.equals("oritech:resource_node")) continue;
             ConfiguredFeature.DIRECT_CODEC.encodeStart(ops, feature).result().ifPresent(json -> {
                 var config = object(json.getAsJsonObject().get("config"));
                 if (type.equals("oritech:uranium_patch") && config != null) {
-                    addDeclaredOre(text(config, "blockId"), outputs);
+                    addDeclaredOre(text(config, "blockId"), outputs, allowed);
                     return;
                 }
                 if (type.equals("oritech:resource_node") && config != null) {
@@ -537,7 +632,7 @@ public final class NativeOrePlacements {
                             var option = object(entry);
                             if (option != null && (!option.has("weight") || (option.get("weight").isJsonPrimitive()
                                     && option.getAsJsonPrimitive("weight").isNumber() && option.get("weight").getAsInt() > 0))) {
-                                addDeclaredOre(text(option, "block"), outputs);
+                                addDeclaredOre(text(option, "block"), outputs, allowed);
                             }
                         }
                     }
@@ -545,7 +640,7 @@ public final class NativeOrePlacements {
                 }
                 visitOutputs(json.getAsJsonObject(), (state, host) -> {
                     var id = Identifier.tryParse(text(state, "Name"));
-                    if (id != null && id.getNamespace().equals(ReSource.ID)) outputs.add(id);
+                    if (id != null && id.getNamespace().equals(ReSource.ID) && allowed.test(id)) outputs.add(id);
                 });
             });
         }
@@ -655,7 +750,7 @@ public final class NativeOrePlacements {
             Identifier dimId = level.dimension().identifier();
             boolean isOverworld = overworldId.equals(dimId);
             int worldMinY = level.getMinY();
-            int worldMaxY = level.getMaxY();
+            int worldMaxY = level.getMaxY() + 1; // exclusive throughout graph building
             var seenPlacements = Collections.newSetFromMap(new IdentityHashMap<PlacedFeature, Boolean>());
             for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
                 for (var group : biome.value().getGenerationSettings().features()) {
@@ -667,16 +762,15 @@ public final class NativeOrePlacements {
                             var feature = holder.value();
                             String type = BuiltInRegistries.FEATURE.getKey(feature.feature()).toString();
                             if (!VEINS.contains(type) && !DISKS.contains(type)) return;
-                            WorldgenConfig.EffectiveSetting wg = wgConfig.isEmpty()
-                                ? WorldgenConfig.EffectiveSetting.UNCHANGED
-                                : wgConfig.resolveLive(declaredOres(feature), dimId);
-                            if (!wg.enabled() || wg.countMultiplier() <= 0.0) return;
                             ConfiguredFeature.DIRECT_CODEC.encodeStart(ops, feature).result().ifPresent(json -> {
                                 JsonObject root = json.getAsJsonObject();
                                 double veinSize = parseFeatureVeinSize(root, DISKS.contains(type));
                                 visitOutputs(root, (state, predicate) -> {
                                     var id = Identifier.tryParse(text(state, "Name"));
                                     if (id != null && id.getNamespace().equals(ReSource.ID)) {
+                                        var wg = wgConfig.isEmpty() ? WorldgenConfig.EffectiveSetting.UNCHANGED
+                                            : plan(feature, wgConfig, dimId).setting(id);
+                                        if (!wg.enabled()) return;
                                         var hostLayer = resolveHostLayer(isOverworld, id, predicate);
                                         placedOres.computeIfAbsent(id, ignored -> new ArrayList<>())
                                             .add(new PlacedOreTarget(wg, veinSize, hostLayer));
@@ -733,18 +827,18 @@ public final class NativeOrePlacements {
                                                 }
                                                 yield true;
                                             }
-                                            case "minecraft:constant" -> {
+                                            case "", "minecraft:constant" -> {
                                                 baseShape = OreDistributionGraph.Shape.CONSTANT;
                                                 baseShapeLabel = "constant";
                                                 baseSampledPmf = null;
-                                                Integer val = parseVerticalAnchor(height.get("value"), worldMinY, worldMaxY);
+                                                Integer val = parseVerticalAnchor(hType.isEmpty() ? height : height.get("value"), worldMinY, worldMaxY);
                                                 if (val != null) {
                                                     baseMinY = val;
                                                     baseMaxY = val;
                                                 }
                                                 yield true;
                                             }
-                                            case "", "minecraft:uniform" -> {
+                                            case "minecraft:uniform" -> {
                                                 baseShape = OreDistributionGraph.Shape.UNIFORM;
                                                 baseShapeLabel = "uniform";
                                                 baseSampledPmf = null;
@@ -806,31 +900,20 @@ public final class NativeOrePlacements {
                             double targetShare = 1.0 / Math.max(1, targets.size());
                             for (PlacedOreTarget target : targets) {
                                 WorldgenConfig.EffectiveSetting wg = target.wg();
-                                int minY = baseMinY;
-                                int maxY = baseMaxY;
-                                int plateau = basePlateau;
-                                int inner = baseInner;
-                                String shapeLabel = baseShapeLabel;
-                                OreDistributionGraph.Shape shape = baseShape;
-                                double[] sampledPmf = baseSampledPmf;
-                                if (wg.minY() != null && wg.maxY() != null) {
-                                    minY = Math.max(worldMinY, wg.minY());
-                                    maxY = Math.min(worldMaxY - 1, wg.maxY());
-                                    shape = OreDistributionGraph.Shape.UNIFORM;
-                                    shapeLabel = "uniform";
-                                    plateau = 0;
-                                    inner = 1;
-                                    sampledPmf = null;
-                                } else if (wg.minY() != null || wg.maxY() != null) {
-                                    if (wg.minY() != null) minY = Math.max(minY, wg.minY());
-                                    if (wg.maxY() != null) maxY = Math.min(maxY, wg.maxY());
-                                    if (shape == OreDistributionGraph.Shape.SAMPLED && sampledPmf != null) {
-                                        sampledPmf = OreDistributionGraph.sliceSampledPmf(baseMinY, baseSampledPmf, minY, maxY);
-                                        if (sampledPmf.length == 0) continue;
-                                        maxY = minY + sampledPmf.length - 1;
-                                    }
-                                }
+                                boolean resample = wg.minY() != null && wg.maxY() != null;
+                                int minY = resample ? worldMinY : baseMinY;
+                                int maxY = resample ? worldMaxY - 1 : baseMaxY;
+                                if (wg.minY() != null) minY = Math.max(minY, wg.minY());
+                                if (wg.maxY() != null) maxY = Math.min(maxY, wg.maxY());
                                 if (minY > maxY) continue;
+                                String shapeLabel = resample ? "uniform" : baseShapeLabel;
+                                double weight = triesPerChunk * target.veinSize() * wg.countMultiplier() * targetShare;
+                                var contribution = resample
+                                    ? new OreDistributionGraph.FeatureContribution(
+                                        OreDistributionGraph.Shape.UNIFORM, minY, maxY, 0, 1, weight, target.hostLayer())
+                                    : new OreDistributionGraph.FeatureContribution(baseShape, baseMinY, baseMaxY,
+                                        basePlateau, baseInner, weight, target.hostLayer(), baseSampledPmf).clipped(minY, maxY);
+                                if (contribution.weight() <= 0.0) continue;
                                 boolean hostCompatible = switch (target.hostLayer()) {
                                     case ANY -> true;
                                     case OVERWORLD_STONE -> maxY >= 0;
@@ -840,11 +923,6 @@ public final class NativeOrePlacements {
                                 var acc = byOreDim.computeIfAbsent(new OreDimKey(ore, dimId), k -> new Accumulator());
                                 acc.worldMinY = worldMinY;
                                 acc.worldMaxY = worldMaxY;
-                                double weight = Math.max(0.01, triesPerChunk * target.veinSize() * wg.countMultiplier() * targetShare);
-                                var contribution = shape == OreDistributionGraph.Shape.SAMPLED
-                                    ? OreDistributionGraph.FeatureContribution.sampled(minY, sampledPmf, weight, target.hostLayer())
-                                    : new OreDistributionGraph.FeatureContribution(
-                                        shape, minY, maxY, plateau, inner, weight, target.hostLayer());
                                 if (hostCompatible) {
                                     acc.minY = Math.min(acc.minY, minY);
                                     acc.maxY = Math.max(acc.maxY, maxY);
@@ -1085,7 +1163,7 @@ public final class NativeOrePlacements {
         if (obj == null) return null;
         if (obj.has("absolute") && obj.get("absolute").isJsonPrimitive()) return obj.get("absolute").getAsInt();
         if (obj.has("above_bottom") && obj.get("above_bottom").isJsonPrimitive()) return worldMinY + obj.get("above_bottom").getAsInt();
-        if (obj.has("below_top") && obj.get("below_top").isJsonPrimitive()) return worldMaxY - obj.get("below_top").getAsInt();
+        if (obj.has("below_top") && obj.get("below_top").isJsonPrimitive()) return worldMaxY - 1 - obj.get("below_top").getAsInt();
         return null;
     }
 
@@ -1099,9 +1177,9 @@ public final class NativeOrePlacements {
         return false;
     }
 
-    private static void addDeclaredOre(String name, Set<Identifier> outputs) {
+    private static void addDeclaredOre(String name, Set<Identifier> outputs, Predicate<Identifier> allowed) {
         var id = Identifier.tryParse(name);
-        if (id == null) return;
+        if (id == null || !allowed.test(id)) return;
         if (id.getNamespace().equals(ReSource.ID)) {
             if (ORES.values().stream().anyMatch(variants -> variants.contains(id.getPath()))) outputs.add(id);
         } else {

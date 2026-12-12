@@ -16,6 +16,8 @@
     "RetainedResistanceMixin",
     "ConfiguredOreOutputMixin",
     "NaturalOreGenerationMixin",
+    "StructureManagerAccess",
+    "NoiseOreGenerationMixin",
     "WorldgenStructureTemplateMixin",
     "ProtoChunkOreSectionsMixin",
     "OreSectionWritesMixin",

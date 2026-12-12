@@ -89,6 +89,38 @@ class WorldgenConfigTest {
     }
 
     @Test
+    void broadSelectorsSkipTerrainAndRecognizeTaggedOres() {
+        for (String selector : new String[] { "*", "@minecraft" }) {
+            var cfg = WorldgenConfig.parse("""
+                {"schema_version":1,"rules":[{"target":"%s","enabled":false}]}
+                """.formatted(selector), "broad");
+            for (String path : new String[] { "dirt", "gravel", "granite", "tuff", "diorite", "andesite", "sand" }) {
+                var terrain = Set.of(Identifier.withDefaultNamespace(path));
+                assertFalse(cfg.resolve(terrain, OVERWORLD, (id, tag) -> false).modified(), path);
+            }
+            assertFalse(cfg.resolve(Set.of(Identifier.parse("minecraft:ancient_debris")), NETHER,
+                (id, tag) -> false).enabled());
+            assertFalse(cfg.resolve(Set.of(Identifier.parse("minecraft:tagged_deposit")), OVERWORLD,
+                (id, tag) -> tag.location().toString().equals("c:ores")).enabled());
+        }
+    }
+
+    @Test
+    void nativeAndCanonicalAliasesAreResolvedPerHost() {
+        var cfg = WorldgenConfig.parse("""
+            {"schema_version":1,"rules":[
+              {"target":"minecraft:deepslate_iron_ore","enabled":false},
+              {"target":"resourceunified:deepslate_tin_ore","enabled":false}]}
+            """, "per-output");
+        assertTrue(cfg.resolve(Set.of(Identifier.parse("minecraft:iron_ore")), OVERWORLD, (i,t) -> false).enabled());
+        assertFalse(cfg.resolve(Set.of(Identifier.parse("minecraft:deepslate_iron_ore")), OVERWORLD, (i,t) -> false).enabled());
+        assertTrue(cfg.resolve(Set.of(Identifier.parse("example:tin_ore"), Identifier.parse("resourceunified:tin_ore")),
+            OVERWORLD, (i,t) -> false).enabled());
+        assertFalse(cfg.resolve(Set.of(Identifier.parse("example:tin_ore"), Identifier.parse("resourceunified:deepslate_tin_ore")),
+            OVERWORLD, (i,t) -> false).enabled());
+    }
+
+    @Test
     void zeroCountMultiplierDisablesAndGlobalWildcardWorks() {
         WorldgenConfig cfg = WorldgenConfig.parse("""
             {

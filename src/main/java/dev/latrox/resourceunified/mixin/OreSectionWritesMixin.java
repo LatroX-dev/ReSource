@@ -3,6 +3,7 @@ package dev.latrox.resourceunified.mixin;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.latrox.resourceunified.DeferredOreWrites;
+import dev.latrox.resourceunified.pack.WorldgenConfig;
 import java.lang.ref.WeakReference;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -34,6 +35,13 @@ abstract class OreSectionWritesMixin implements DeferredOreWrites.BoundSection {
         if (chunk == null || chunk.getPersistedStatus().isBefore(ChunkStatus.CARVERS)
                 || chunk.getPersistedStatus().isOrAfter(ChunkStatus.LIGHT)) {
             return write.call(x, y, z, next, check);
+        }
+        if (!WorldgenConfig.active().isEmpty()) {
+            var filter = DeferredOreWrites.filter();
+            if (filter != null) {
+                BlockState previous = ((LevelChunkSection) (Object) this).getBlockState(x, y, z);
+                if (!filter.accepts(next, previous)) return previous;
+            }
         }
         int offset = ((resourceunified$relativeY + y) << 8) | (z << 4) | x;
         if (!DeferredOreWrites.tracks(next)) {

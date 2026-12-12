@@ -38,6 +38,7 @@ final class MigrationUiClient {
         @Nullable Path trustedLocalWorldRoot,
         String worldName,
         boolean remove,
+        MigrationUiState.ReceiptSnapshot previous,
         boolean confirmedByServer,
         int waitTicks
     ) {}
@@ -77,6 +78,7 @@ final class MigrationUiClient {
                     pendingPostStop.trustedLocalWorldRoot(),
                     pendingPostStop.worldName(),
                     pendingPostStop.remove(),
+                    pendingPostStop.previous(),
                     true,
                     0);
             }
@@ -104,7 +106,9 @@ final class MigrationUiClient {
         String displayWorld = trustedWorld != null && trustedWorld.getFileName() != null
             ? trustedWorld.getFileName().toString()
             : worldName;
-        pendingPostStop = new PendingPostStop(trustedWorld, displayWorld, remove, false, 0);
+        pendingPostStop = new PendingPostStop(trustedWorld, displayWorld, remove,
+            trustedWorld == null ? MigrationUiState.ReceiptSnapshot.EMPTY : MigrationUiState.readLastResult(trustedWorld),
+            false, 0);
     }
 
     private static @Nullable Path trustedLocalWorldRoot(Minecraft minecraft) {
@@ -160,7 +164,8 @@ final class MigrationUiClient {
                     PendingPostStop state = pendingPostStop;
                     pendingPostStop = null;
                     MigrationUiState.ReceiptSnapshot receipt =
-                        MigrationUiState.readLastResult(state.trustedLocalWorldRoot());
+                        MigrationUiState.resultForAttempt(state.previous(),
+                            MigrationUiState.readLastResult(state.trustedLocalWorldRoot()), state.remove());
                     minecraft.disconnect(new MigrationResultScreen(
                         new TitleScreen(),
                         state.worldName(),
@@ -178,13 +183,15 @@ final class MigrationUiClient {
                     }
                     PendingPostStop state = pendingPostStop;
                     MigrationUiState.ReceiptSnapshot receipt =
-                        MigrationUiState.readLastResult(state.trustedLocalWorldRoot());
+                        MigrationUiState.resultForAttempt(state.previous(),
+                            MigrationUiState.readLastResult(state.trustedLocalWorldRoot()), state.remove());
                     if (receipt.status() == MigrationUiPayloads.LastResultStatus.WORKING
                             && state.waitTicks() < MAX_WORKING_WAIT_TICKS) {
                         pendingPostStop = new PendingPostStop(
                             state.trustedLocalWorldRoot(),
                             state.worldName(),
                             state.remove(),
+                            state.previous(),
                             state.confirmedByServer(),
                             state.waitTicks() + 1);
                         return;

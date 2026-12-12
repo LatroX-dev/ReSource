@@ -54,6 +54,7 @@ final class WorldFiles {
     private final Map<String, String> priorItemIds, priorBlockIds;
     private final MaterialOrigins.CapturePlan capturePlan;
     private final MigrationProgress progress;
+    private final MigrationBalance balance;
     private final AtomicLong documents = new AtomicLong();
     private final AtomicLong changed = new AtomicLong();
     private final Map<Path, BitSet> relight = new TreeMap<>();
@@ -67,6 +68,12 @@ final class WorldFiles {
     }
 
     WorldFiles(Path world, WorldMappings mappings, boolean remove, Set<String> retiring, MigrationProgress progress) {
+        this(world, mappings, remove, retiring, progress, null);
+    }
+
+    WorldFiles(Path world, WorldMappings mappings, boolean remove, Set<String> retiring,
+               MigrationProgress progress, MigrationBalance balance) {
+        this.balance = balance;
         this.retiring = retiring;
         this.world = world;
         this.mappings = mappings;
@@ -155,8 +162,7 @@ final class WorldFiles {
                         documents.get(), changed.get()));
                 }
             } else {
-                ExecutorService pool = newWorkerPool("ReSource-Region-Worker", threads);
-                try {
+                try (ExecutorService pool = newWorkerPool("ReSource-Region-Worker", threads)) {
                     var futures = new ArrayList<Future<Map<Path, BitSet>>>(regionFiles.size());
                     for (var rel : regionFiles) {
                         long fileSize = regionSizes.getOrDefault(rel, 0L);
@@ -170,25 +176,19 @@ final class WorldFiles {
                             return localRelight;
                         }));
                     }
-                    IOException firstError = null;
                     for (var future : futures) {
                         try {
                             mergeRelight(future.get());
                         } catch (ExecutionException ex) {
-                            if (firstError == null) {
-                                Throwable cause = ex.getCause();
-                                firstError = cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
-                            }
                             futures.forEach(f -> f.cancel(true));
+                            Throwable cause = ex.getCause();
+                            throw cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
                         } catch (InterruptedException ex) {
                             Thread.currentThread().interrupt();
                             futures.forEach(f -> f.cancel(true));
                             throw new IOException("World conversion interrupted", ex);
                         }
                     }
-                    if (firstError != null) throw firstError;
-                } finally {
-                    pool.shutdownNow();
                 }
             }
         }
@@ -333,6 +333,7 @@ final class WorldFiles {
             restored |= PreservedOreTerrain.restoreForRemoval(root);
             restored |= SavedMaterialStacks.unwrapForRemoval(root);
         }
+        if (balance != null) balance.count(root, true, file);
         if (remove && !ledger.isEmpty()) {
             restored |= MaterialOrigins.restore(root, ledger, forwardItems, forwardBlocks,
                 mappings.returnItems(), mappings.returnBlocks());
@@ -371,6 +372,7 @@ final class WorldFiles {
             SavedDrawerAndBackpackMaterials.DANK_STORAGE_DATAS, root);
         if (qio) restored |= MaterialNbt.rewriteQioLookup(root, itemRules, blocks, remove, retiring);
         boolean rewritten = MaterialNbt.rewrite(root, itemRules, blocks, remove, retiring);
+        if (balance != null) balance.count(root, false, file);
         if (restored || rewritten) changed.incrementAndGet();
         return restored || rewritten;
     }
@@ -634,8 +636,7 @@ final class WorldFiles {
             }
             return;
         }
-        ExecutorService pool = newWorkerPool("ReSource-Relight-Worker", threads);
-        try {
+        try (ExecutorService pool = newWorkerPool("ReSource-Relight-Worker", threads)) {
             var futures = new ArrayList<Future<Void>>(entries.size());
             for (var entry : entries) {
                 futures.add(pool.submit(() -> {
@@ -645,25 +646,19 @@ final class WorldFiles {
                     return null;
                 }));
             }
-            IOException firstError = null;
             for (var future : futures) {
                 try {
                     future.get();
                 } catch (ExecutionException ex) {
-                    if (firstError == null) {
-                        Throwable cause = ex.getCause();
-                        firstError = cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
-                    }
                     futures.forEach(f -> f.cancel(true));
+                    Throwable cause = ex.getCause();
+                    throw cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     futures.forEach(f -> f.cancel(true));
                     throw new IOException("Neighbour relighting interrupted", ex);
                 }
             }
-            if (firstError != null) throw firstError;
-        } finally {
-            pool.shutdownNow();
         }
     }
 

@@ -202,7 +202,7 @@ public final class MaterialOrigins {
 
     private record OriginPair(String source, String canonical) {}
 
-    private record SectionKey(String scope, int y) implements Comparable<SectionKey> {
+    record SectionKey(String scope, int y) implements Comparable<SectionKey> {
         @Override
         public int compareTo(SectionKey o) {
             int cmp = scope.compareTo(o.scope);
@@ -426,7 +426,53 @@ public final class MaterialOrigins {
 
     // ==================== Shared Deterministic NBT Walker ====================
 
-    private abstract static class DocumentWalker {
+    /** The identity of a stored item excludes the amount. Merged keys have no unique origin. */
+    enum DigitalFormat {
+        AE_CELL(null, "#t", "ae2:i", "id", "#"),
+        RS_DISK("resource", "type", "refinedstorage:item", "item", "amount"),
+        OMNI_CELL("key", "#t", "ae2:i", "id", "amount"),
+        BEYOND_DIMENSIONS("key", "type", "beyonddimensions:stack_type/item", "item", "amount");
+
+        final String wrapper, typeField, itemType, idField, amountField;
+
+        DigitalFormat(String wrapper, String typeField, String itemType, String idField, String amountField) {
+            this.wrapper = wrapper;
+            this.typeField = typeField;
+            this.itemType = itemType;
+            this.idField = idField;
+            this.amountField = amountField;
+        }
+
+        CompoundTag itemKey(Tag raw) {
+            if (!(raw instanceof CompoundTag entry)) return null;
+            var key = wrapper == null ? entry : entry.getCompound(wrapper).orElse(null);
+            if (key == null || !key.getStringOr(typeField, "").equals(itemType)
+                    || key.getStringOr(idField, "").isEmpty()) return null;
+            return key;
+        }
+
+        byte[] identity(CompoundTag key, String id, Map<String, String> items, Map<String, String> blocks) {
+            return idField.equals("id") ? aeEntryIdentityHash(key, id, items, blocks)
+                                        : rsResourceIdentityHash(key, id, items, blocks);
+        }
+
+        long quantity(CompoundTag entry) {
+            // The ledger's q field is a long. For arbitrary-precision OmniCell stock the exact
+            // encoded quantity is authenticated by the fingerprint, never truncated to a long.
+            if (this == OMNI_CELL && entry.get(amountField) instanceof ByteArrayTag bytes) {
+                var value = bytes.getAsByteArray();
+                return value.length > 0 && new java.math.BigInteger(value).signum() > 0 ? 1L : -1L;
+            }
+            return positiveIntegerAmount(entry, amountField);
+        }
+
+        byte[] fingerprint(CompoundTag entry, byte[] identity) {
+            return this == OMNI_CELL && entry.get(amountField) instanceof ByteArrayTag bytes
+                ? hashTag(bytes, identity) : identity;
+        }
+    }
+
+    abstract static class DocumentWalker {
         boolean visitSections() { return true; }
         boolean visitContainers() { return true; }
         boolean visitDigital() { return true; }
@@ -440,8 +486,7 @@ public final class MaterialOrigins {
         /** Processes a Mekanism stored item record and returns the canonical owner ID for nested components. */
         abstract String onMekanismStored(CompoundTag stored, String path);
         abstract byte[] digestOrderedList(ListTag list);
-        abstract void onAeCell(CompoundTag components, String key, String path);
-        abstract void onRsDisk(CompoundTag disk, String path);
+        abstract void onDigital(ListTag entries, String path, DigitalFormat format);
 
         final void document(CompoundTag root) {
             chunk(root, "");
@@ -456,6 +501,7 @@ public final class MaterialOrigins {
                 if (SavedMaterialStacks.isCorpseDeath(root)) {
                     corpseDeath(root, "death");
                 }
+                root.getCompound("data").ifPresent(this::dankData);
                 if (root.get("data") instanceof ListTag dataList) {
                     for (int i = 0; i < dataList.size(); i++) {
                         if (dataList.get(i) instanceof CompoundTag store
@@ -471,17 +517,46 @@ public final class MaterialOrigins {
             }
             if (visitDigital()) {
                 root.getCompound("data").ifPresent(data -> {
+                    data.getCompound("inventory").ifPresent(inv -> {
+                        for (String name : List.of("entries", "error_entries")) {
+                            inv.getList(name).ifPresent(list -> onDigital(list, "omni:" + name, DigitalFormat.OMNI_CELL));
+                        }
+                    });
+                    data.getCompound("unified_storage").flatMap(store -> store.getList("stacks"))
+                        .ifPresent(list -> onDigital(list, "beyond:stacks", DigitalFormat.BEYOND_DIMENSIONS));
                     for (String key : data.keySet()) {
                         if (isUuid(key)) {
                             data.getCompound(key).ifPresent(disk -> {
                                 if (disk.getStringOr("type", "").equals("refinedstorage:item")) {
-                                    onRsDisk(disk, "rs:" + key);
+                                    disk.getList("resources").ifPresent(list ->
+                                        onDigital(list, "rs:" + key, DigitalFormat.RS_DISK));
                                 }
                             });
                         }
                     }
                 });
             }
+        }
+
+        private void dankData(CompoundTag data) {
+            data.getCompound("contents").ifPresent(c -> dankContents(c, "dank:legacy"));
+            var records = data.getList("datas").orElse(null);
+            if (records == null) return;
+            // Inventory records can be reordered. Never assign origins by list index or ambiguous ID.
+            var counts = new HashMap<Integer, Integer>();
+            for (Tag raw : records) {
+                if (raw instanceof CompoundTag record) record.getInt("id").ifPresent(id -> counts.merge(id, 1, Integer::sum));
+            }
+            for (Tag raw : records) {
+                if (!(raw instanceof CompoundTag record)) continue;
+                record.getInt("id").filter(id -> counts.get(id) == 1).ifPresent(id ->
+                    record.getCompound("contents").ifPresent(c -> dankContents(c, "dank:" + id)));
+            }
+        }
+
+        private void dankContents(CompoundTag contents, String prefix) {
+            slotOrGuardedList(contents, "Items", prefix + "/Items");
+            slotOrGuardedList(contents, "GhostItems", prefix + "/GhostItems");
         }
 
         private void chunk(CompoundTag chunk, String prefix) {
@@ -950,8 +1025,13 @@ public final class MaterialOrigins {
             components.getCompound("minecraft:bucket_entity_data").ifPresent(ent ->
                 entity(ent, prefix + "/c:bkt" + tag + ":" + ent.getStringOr("id", "")));
             if (visitDigital() && components.contains("ae2:storage_cell_inv")) {
-                onAeCell(components, "ae2:storage_cell_inv", prefix + "/c:ae2:storage_cell_inv" + tag);
+                components.getList("ae2:storage_cell_inv").ifPresent(list ->
+                    onDigital(list, prefix + "/c:ae2:storage_cell_inv" + tag, DigitalFormat.AE_CELL));
             }
+            components.getCompound("dankstorage:total_selected").ifPresent(c ->
+                stackField(c, "selected", prefix + "/c:dankstorage:total_selected" + tag));
+            components.getCompound("dankstorage:top_stack").ifPresent(c ->
+                stackField(c, "stack", prefix + "/c:dankstorage:top_stack" + tag));
             components.getCompound("mekanism:items").ifPresent(attached -> {
                 var listOpt = attached.getList("containers");
                 if (listOpt.isEmpty()) return;
@@ -1149,26 +1229,24 @@ public final class MaterialOrigins {
         }
 
         @Override
-        void onAeCell(CompoundTag components, String key, String path) {
-            var listOpt = components.getList(key);
-            if (listOpt.isEmpty()) return;
-            record Candidate(String id, String target, long amount, byte[] hash, String hex) {}
-            var grouped = new LinkedHashMap<String, List<Candidate>>();
-            for (Tag el : listOpt.get()) {
-                if (!(el instanceof CompoundTag entry) || !entry.getStringOr("#t", "").equals("ae2:i")) continue;
-                String id = entry.getStringOr("id", "");
-                long amount = positiveIntegerAmount(entry, "#");
-                if (id.isEmpty() || amount <= 0L) continue;
+        void onDigital(ListTag entries, String path, DigitalFormat format) {
+            record Candidate(String id, String target, long amount, byte[] hash) {}
+            var grouped = new HashMap<String, Candidate>();
+            var mixed = new HashSet<String>();
+            for (Tag raw : entries) {
+                var key = format.itemKey(raw);
+                if (key == null) continue;
+                String id = key.getStringOr(format.idField, "");
                 String target = forwardTarget(id, items);
-                byte[] hash = aeEntryIdentityHash(entry, target != null ? target : id, items, blocks);
-                String hex = HexFormat.of().formatHex(hash);
-                grouped.computeIfAbsent(hex, k -> new ArrayList<>())
-                    .add(new Candidate(id, target, amount, hash, hex));
+                byte[] identity = format.identity(key, target != null ? target : id, items, blocks);
+                var entry = (CompoundTag) raw;
+                var candidate = new Candidate(id, target, format.quantity(entry), format.fingerprint(entry, identity));
+                String hex = HexFormat.of().formatHex(identity);
+                if (grouped.putIfAbsent(hex, candidate) != null) mixed.add(hex);
             }
-            for (var list : grouped.values()) {
-                if (list.size() != 1) continue; // Colliding/merging stock is mixed; do not record origin.
-                var c = list.getFirst();
-                var dKey = new DigitalKey(path, c.hex());
+            grouped.forEach((hex, c) -> {
+                if (mixed.contains(hex) || c.amount() <= 0L) return;
+                var dKey = new DigitalKey(path, HexFormat.of().formatHex(c.hash()));
                 if (c.target() != null) {
                     if (isAmbiguous(c.id(), c.target(), itemSourceCounts, returnItems)) {
                         next.digital.put(dKey, new DigitalOrigin(path, c.id(), c.target(), c.amount(), c.hash()));
@@ -1179,45 +1257,7 @@ public final class MaterialOrigins {
                         next.digital.put(dKey, prev);
                     }
                 }
-            }
-        }
-
-        @Override
-        void onRsDisk(CompoundTag disk, String path) {
-            var listOpt = disk.getList("resources");
-            if (listOpt.isEmpty()) return;
-            record Candidate(String id, String target, long amount, byte[] hash, String hex) {}
-            var grouped = new LinkedHashMap<String, List<Candidate>>();
-            for (Tag el : listOpt.get()) {
-                if (!(el instanceof CompoundTag entry)) continue;
-                var resOpt = entry.getCompound("resource");
-                if (resOpt.isEmpty()) continue;
-                var res = resOpt.get();
-                if (!res.getStringOr("type", "").equals("refinedstorage:item")) continue;
-                String id = res.getStringOr("item", "");
-                long amount = positiveIntegerAmount(entry, "amount");
-                if (id.isEmpty() || amount <= 0L) continue;
-                String target = forwardTarget(id, items);
-                byte[] hash = rsResourceIdentityHash(res, target != null ? target : id, items, blocks);
-                String hex = HexFormat.of().formatHex(hash);
-                grouped.computeIfAbsent(hex, k -> new ArrayList<>())
-                    .add(new Candidate(id, target, amount, hash, hex));
-            }
-            for (var list : grouped.values()) {
-                if (list.size() != 1) continue;
-                var c = list.getFirst();
-                var dKey = new DigitalKey(path, c.hex());
-                if (c.target() != null) {
-                    if (isAmbiguous(c.id(), c.target(), itemSourceCounts, returnItems)) {
-                        next.digital.put(dKey, new DigitalOrigin(path, c.id(), c.target(), c.amount(), c.hash()));
-                    }
-                } else {
-                    var prev = prior.digital.get(dKey);
-                    if (prev != null && prev.canonical().equals(c.id()) && prev.amount() == c.amount()) {
-                        next.digital.put(dKey, prev);
-                    }
-                }
-            }
+            });
         }
     }
 
@@ -1431,71 +1471,30 @@ public final class MaterialOrigins {
         }
 
         @Override
-        void onAeCell(CompoundTag components, String key, String path) {
-            var listOpt = components.getList(key);
-            if (listOpt.isEmpty()) return;
-            ListTag entries = listOpt.get();
-            var existingKeys = new HashSet<String>();
-            for (Tag el : entries) {
-                if (el instanceof CompoundTag entry && entry.getStringOr("#t", "").equals("ae2:i")) {
-                    String id = entry.getStringOr("id", "");
-                    if (!id.isEmpty()) {
-                        existingKeys.add(HexFormat.of().formatHex(aeEntryIdentityHash(entry, id, Map.of(), Map.of())));
-                    }
-                }
+        void onDigital(ListTag entries, String path, DigitalFormat format) {
+            var existing = new HashSet<String>();
+            var mixed = new HashSet<String>();
+            for (Tag raw : entries) {
+                var key = format.itemKey(raw);
+                if (key == null) continue;
+                var id = key.getStringOr(format.idField, "");
+                String hex = HexFormat.of().formatHex(format.identity(key, id, Map.of(), Map.of()));
+                if (!existing.add(hex)) mixed.add(hex);
             }
-            for (Tag el : entries) {
-                if (!(el instanceof CompoundTag entry) || !entry.getStringOr("#t", "").equals("ae2:i")) continue;
-                String id = entry.getStringOr("id", "");
-                long amount = positiveIntegerAmount(entry, "#");
-                if (id.isEmpty() || amount <= 0L) continue;
-                String hex = HexFormat.of().formatHex(aeEntryIdentityHash(entry, id, Map.of(), Map.of()));
+            for (Tag raw : entries) {
+                var key = format.itemKey(raw);
+                if (key == null) continue;
+                var entry = (CompoundTag) raw;
+                var id = key.getStringOr(format.idField, "");
+                byte[] identity = format.identity(key, id, Map.of(), Map.of());
+                if (mixed.contains(HexFormat.of().formatHex(identity))) continue;
+                String hex = HexFormat.of().formatHex(format.fingerprint(entry, identity));
                 var origin = ledger.digital.get(new DigitalKey(path, hex));
-                if (origin == null || !origin.canonical().equals(id) || origin.amount() != amount) continue;
+                if (origin == null || !origin.canonical().equals(id) || origin.amount() != format.quantity(entry)) continue;
                 if (!isValidSourceItem(origin.source(), origin.canonical())) continue;
-                String restoredHex = HexFormat.of().formatHex(aeEntryIdentityHash(entry, origin.source(), Map.of(), Map.of()));
-                if (existingKeys.contains(restoredHex)) continue;
-                entry.putString("id", origin.source());
-                existingKeys.add(restoredHex);
-                changed = true;
-            }
-        }
-
-        @Override
-        void onRsDisk(CompoundTag disk, String path) {
-            var listOpt = disk.getList("resources");
-            if (listOpt.isEmpty()) return;
-            ListTag entries = listOpt.get();
-            var existingKeys = new HashSet<String>();
-            for (Tag el : entries) {
-                if (el instanceof CompoundTag entry) {
-                    entry.getCompound("resource").ifPresent(res -> {
-                        if (res.getStringOr("type", "").equals("refinedstorage:item")) {
-                            String id = res.getStringOr("item", "");
-                            if (!id.isEmpty()) {
-                                existingKeys.add(HexFormat.of().formatHex(rsResourceIdentityHash(res, id, Map.of(), Map.of())));
-                            }
-                        }
-                    });
-                }
-            }
-            for (Tag el : entries) {
-                if (!(el instanceof CompoundTag entry)) continue;
-                var resOpt = entry.getCompound("resource");
-                if (resOpt.isEmpty()) continue;
-                var res = resOpt.get();
-                if (!res.getStringOr("type", "").equals("refinedstorage:item")) continue;
-                String id = res.getStringOr("item", "");
-                long amount = positiveIntegerAmount(entry, "amount");
-                if (id.isEmpty() || amount <= 0L) continue;
-                String hex = HexFormat.of().formatHex(rsResourceIdentityHash(res, id, Map.of(), Map.of()));
-                var origin = ledger.digital.get(new DigitalKey(path, hex));
-                if (origin == null || !origin.canonical().equals(id) || origin.amount() != amount) continue;
-                if (!isValidSourceItem(origin.source(), origin.canonical())) continue;
-                String restoredHex = HexFormat.of().formatHex(rsResourceIdentityHash(res, origin.source(), Map.of(), Map.of()));
-                if (existingKeys.contains(restoredHex)) continue;
-                res.putString("item", origin.source());
-                existingKeys.add(restoredHex);
+                String restored = HexFormat.of().formatHex(format.identity(key, origin.source(), Map.of(), Map.of()));
+                if (!existing.add(restored)) continue;
+                key.putString(format.idField, origin.source());
                 changed = true;
             }
         }
@@ -1627,7 +1626,7 @@ public final class MaterialOrigins {
         return arr.isPresent() && arr.get().length == 64 * bits;
     }
 
-    private static int[] unpackSection(CompoundTag storage, int paletteSize, String bitsKey, boolean legacy) {
+    static int[] unpackSection(CompoundTag storage, int paletteSize, String bitsKey, boolean legacy) {
         int[] indices = new int[SECTION_BLOCKS];
         if (paletteSize == 1) {
             var dataOpt = storage.getLongArray(bitsKey);

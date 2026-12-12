@@ -21,6 +21,33 @@ class MaterialCandidatesFormSharingTest {
     }
 
     @Test
+    void explicitOnlyKeepsAutomaticCandidatesOutOfTheInstallMap() {
+        var cfg = PackConfig.parse("""
+            {"schema_version":1,"unification_mode":"explicit_only","unify_single_provider_ores":true}
+            """, "explicit-only", Set.of());
+        assertNull(MaterialCandidates.automaticChoice(id("resourceunified:tin_ingot"),
+            List.of(id("a:tin_ingot"), id("b:tin_ingot")), Set.of("a", "b"), Set.of(), false, cfg));
+        assertNull(MaterialCandidates.automaticChoice(id("resourceunified:tin_ore"),
+            List.of(id("a:tin_ore")), Set.of("a"), Set.of("tin_ore"), false, cfg));
+    }
+
+    @Test
+    void singleProviderOverrideOnlyAffectsOre() {
+        var cfg = PackConfig.parse("""
+            {"schema_version":1,"unify_single_provider_ores":true}
+            """, "single", Set.of());
+        var ore = id("resourceunified:tin_ore");
+        var nativeOre = id("a:tin_ore");
+        var nativeIngot = id("a:tin_ingot");
+        assertEquals(new MaterialCandidates.Ownership(ore, true), MaterialCandidates.automaticChoice(
+            ore, List.of(nativeOre), Set.of("a"), Set.of("tin_ore"), false, cfg));
+        assertEquals(new MaterialCandidates.Ownership(nativeOre, false), MaterialCandidates.automaticChoice(
+            ore, List.of(nativeOre), Set.of("a"), Set.of(), false, PackConfig.DEFAULT));
+        assertEquals(new MaterialCandidates.Ownership(nativeIngot, false), MaterialCandidates.automaticChoice(
+            id("resourceunified:tin_ingot"), List.of(nativeIngot), Set.of("a"), Set.of("tin_ore"), false, cfg));
+    }
+
+    @Test
     void sharedDerivedFormUnifiesMultiModVanillaAndSingleOwnerDerivedForms() {
         PackConfig defaultCfg = PackConfig.DEFAULT;
         assertTrue(MaterialCandidates.isSharedDerivedForm(

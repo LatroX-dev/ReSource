@@ -84,16 +84,6 @@ final class WorldTransaction {
         if (recoverCommitted(world) || recover(world)) {
             throw new IOException("Recovered an earlier transaction. Review last-result.txt before trying again.");
         }
-        progress.update(MigrationProgress.Snapshot.of(MigrationProgress.Stage.PREPARING));
-        long bytes = sizeOf(world);
-        long headroom = Math.max(bytes / 10L, 16L * 1024L * 1024L);
-        long required = Math.addExact(Math.addExact(Math.multiplyExact(2L, bytes), additionalBytes), headroom);
-        var baseStore = Files.getFileStore(base);
-        if (baseStore.getUsableSpace() < required)
-            throw new IOException("Not enough disk space for the backup and prepared world (" + bytes + " bytes each)");
-        var worldStore = Files.getFileStore(world);
-        if (!worldStore.equals(baseStore) && worldStore.getUsableSpace() < Math.addExact(bytes, headroom))
-            throw new IOException("Not enough disk space on the world filesystem (" + bytes + " bytes required)");
         String run = UUID.randomUUID().toString();
         Path work = base.resolve(run);
         Path backup = work.resolve("backup");
@@ -103,6 +93,16 @@ final class WorldTransaction {
         try {
             Files.createDirectory(work);
             writeText(base.resolve("last-result.txt"), "WORKING " + run + "\n");
+            progress.update(MigrationProgress.Snapshot.of(MigrationProgress.Stage.PREPARING));
+            long bytes = sizeOf(world);
+            long headroom = Math.max(bytes / 10L, 16L * 1024L * 1024L);
+            long required = Math.addExact(Math.addExact(Math.multiplyExact(2L, bytes), additionalBytes), headroom);
+            var baseStore = Files.getFileStore(base);
+            if (baseStore.getUsableSpace() < required)
+                throw new IOException("Not enough disk space for the backup and prepared world (" + bytes + " bytes each)");
+            var worldStore = Files.getFileStore(world);
+            if (!worldStore.equals(baseStore) && worldStore.getUsableSpace() < Math.addExact(bytes, headroom))
+                throw new IOException("Not enough disk space on the world filesystem (" + bytes + " bytes required)");
             var original = snapshot(world, backup, progress, MigrationProgress.Stage.BACKING_UP);
             if (!original.equals(manifest(backup, progress, MigrationProgress.Stage.VERIFYING_BACKUP)))
                 throw new IOException("Backup verification failed");
@@ -169,7 +169,7 @@ final class WorldTransaction {
             String problem = failure.getMessage();
             try {
                 writeText(base.resolve("last-result.txt"), "REFUSED " + (remove ? "remove" : "install")
-                    + "\n" + problem + "\nBackup: " + backup + "\n");
+                    + "\n" + problem + (keepBackup ? "\nBackup: " + backup : "") + "\n");
             } catch (IOException suppressed) {
                 failure.addSuppressed(suppressed);
             }
@@ -214,12 +214,16 @@ final class WorldTransaction {
         // A prior failure may have happened immediately after the decision rename, before its directory barrier.
         syncDirectory(base);
         publishReceipt(base, plan.receipt());
-        try {
-            deleteTree(base.resolve(plan.run()).resolve("prepared"));
-        } catch (IOException cleanup) {
-            LogUtils.getLogger().warn("Could not clean prepared migration copy for {}", plan.run(), cleanup);
-        }
+        cleanPrepared(base, plan.run());
         return true;
+    }
+
+    private static void cleanPrepared(Path base, String run) {
+        try {
+            deleteTree(safe(base, run + "/prepared"));
+        } catch (IOException cleanup) {
+            LogUtils.getLogger().warn("Could not clean prepared migration copy for {}", run, cleanup);
+        }
     }
 
     private static Plan readPlan(Path marker) throws IOException {
@@ -255,8 +259,12 @@ final class WorldTransaction {
             var before = snapshot(world, copy);
             if (!before.equals(manifest(copy)) || !before.equals(manifest(world)))
                 throw new IOException("The world changed while copying the preview. Retry after activity settles.");
+            var balance = new MigrationBalance(mapping);
+            String summary = new WorldFiles(copy, mapping, remove, retirement.providers(), MigrationProgress.NOOP, balance)
+                .convert() + retirement.apply(copy, remove);
             mapping.write(base);
-            return new WorldFiles(copy, mapping, remove, retirement.providers()).convert() + retirement.apply(copy, remove);
+            writeText(base.resolve("preview.json"), JSON.toJson(balance.report(remove, summary)) + "\n");
+            return summary + " (material counts in " + base.getFileName() + "/preview.json)";
         } finally { deleteTree(temp); }
     }
 
@@ -270,7 +278,7 @@ final class WorldTransaction {
         }
         if (Files.exists(base.resolve(COMMITTED), LinkOption.NOFOLLOW_LINKS)) throw new IOException("Conflicting migration journals");
         Plan plan = readPlan(marker);
-        Path backup = base.resolve(plan.run()).resolve("backup");
+        Path backup = safe(base, plan.run() + "/backup");
         // Verify all original bytes before applying even the first recovery entry.
         var restore = new ArrayList<Entry>();
         for (var e : plan.files()) {
@@ -293,6 +301,7 @@ final class WorldTransaction {
         }
         writeText(base.resolve("last-result.txt"), "RESTORED interrupted migration\nBackup: " + backup + "\n");
         deleteDurably(marker);
+        cleanPrepared(base, plan.run());
         return true;
     }
 
@@ -405,8 +414,7 @@ final class WorldTransaction {
         }
 
         var hashes = new ConcurrentHashMap<String, String>(files.size());
-        ExecutorService pool = WorldFiles.newWorkerPool("ReSource-IO-Worker", threads);
-        try {
+        try (ExecutorService pool = WorldFiles.newWorkerPool("ReSource-IO-Worker", threads)) {
             var futures = new ArrayList<Future<Void>>(files.size());
             for (FileItem item : files) {
                 futures.add(pool.submit(() -> {
@@ -423,25 +431,19 @@ final class WorldTransaction {
                     return null;
                 }));
             }
-            IOException firstError = null;
             for (var future : futures) {
                 try {
                     future.get();
                 } catch (ExecutionException ex) {
-                    if (firstError == null) {
-                        Throwable cause = ex.getCause();
-                        firstError = cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
-                    }
                     futures.forEach(f -> f.cancel(true));
+                    Throwable cause = ex.getCause();
+                    throw cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     futures.forEach(f -> f.cancel(true));
                     throw new IOException("World snapshot interrupted", ex);
                 }
             }
-            if (firstError != null) throw firstError;
-        } finally {
-            pool.shutdownNow();
         }
         return new TreeMap<>(hashes);
     }
@@ -650,8 +652,7 @@ final class WorldTransaction {
         if (threads <= 1) {
             for (Path file : files) forceBackupFile(file);
         } else {
-            ExecutorService pool = WorldFiles.newWorkerPool("ReSource-Sync-Worker", threads);
-            try {
+            try (ExecutorService pool = WorldFiles.newWorkerPool("ReSource-Sync-Worker", threads)) {
                 var futures = new ArrayList<Future<Void>>(files.size());
                 for (Path file : files) {
                     futures.add(pool.submit(() -> {
@@ -659,25 +660,19 @@ final class WorldTransaction {
                         return null;
                     }));
                 }
-                IOException firstError = null;
                 for (var future : futures) {
                     try {
                         future.get();
                     } catch (ExecutionException ex) {
-                        if (firstError == null) {
-                            Throwable cause = ex.getCause();
-                            firstError = cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
-                        }
                         futures.forEach(f -> f.cancel(true));
+                        Throwable cause = ex.getCause();
+                        throw cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                         futures.forEach(f -> f.cancel(true));
                         throw new IOException("Backup sync interrupted", ex);
                     }
                 }
-                if (firstError != null) throw firstError;
-            } finally {
-                pool.shutdownNow();
             }
         }
         for (Path dir : dirs) syncDirectory(dir);

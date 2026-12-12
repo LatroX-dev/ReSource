@@ -178,6 +178,11 @@ public final class MigrationUiPayloads {
         public ActionFeedback {
             kind = kind == null ? FeedbackKind.DENIED : kind;
             lastResultStatus = lastResultStatus == null ? LastResultStatus.NONE : lastResultStatus;
+            if (kind == FeedbackKind.DENIED) {
+                lastResultStatus = LastResultStatus.NONE;
+                lastResultText = "";
+                pendingTransaction = false;
+            }
             lastResultText = clip(lastResultText, MAX_RECEIPT);
         }
 
